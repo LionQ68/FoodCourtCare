@@ -16,7 +16,18 @@ class Queue extends Model
         return ['called_at' => 'datetime', 'served_at' => 'datetime'];
     }
 
-    public function order() { return $this->belongsTo(Order::class); }
-    public function vendor() { return $this->belongsTo(Vendor::class); }
-    public function logs() { return $this->hasMany(QueueLog::class); }
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function vendor()
+    {
+        return $this->belongsTo(Vendor::class);
+    }
+
+    public function logs()
+    {
+        return $this->hasMany(QueueLog::class);
+    }
 }

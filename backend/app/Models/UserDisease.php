@@ -10,5 +10,4 @@ class UserDisease extends Model
     use HasFactory;
 
     protected $fillable = ['user_id', 'disease_id', 'severity'];
-
 }

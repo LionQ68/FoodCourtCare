@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../widgets/search_bar_widget.dart';
-import '../../../menu/presentation/providers/menu_provider.dart';
 
 class SearchSection extends ConsumerWidget {
   const SearchSection({super.key});
@@ -10,18 +10,12 @@ class SearchSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      child: SearchBarWidget(
-        onChanged: (value) {
-          ref.read(searchQueryProvider.notifier).setQuery(value);
-        },
-        onFilterTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('ระบบตัวกรองจะเปิดให้บริการเร็วๆ นี้!'),
-              duration: Duration(seconds: 1),
-            ),
-          );
-        },
+      child: InkWell(
+        onTap: () => context.push('/search'),
+        borderRadius: BorderRadius.circular(18),
+        child: const IgnorePointer(
+          child: SearchBarWidget(),
+        ),
       ),
     );
   }

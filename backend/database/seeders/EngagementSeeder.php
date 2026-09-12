@@ -16,19 +16,24 @@ class EngagementSeeder extends Seeder
         $menus = Menu::query()->with('vendor')->get();
 
         foreach ($members as $member) {
-            $favoriteMenus = $menus->random(fake()->numberBetween(3, 8));
+            $favoriteMenus = $menus->isNotEmpty()
+                ? $menus->random(min($menus->count(), fake()->numberBetween(2, 4)))
+                : collect();
 
             foreach ($favoriteMenus as $menu) {
                 Favorite::query()->firstOrCreate([
                     'user_id' => $member->id,
-                    'menu_id' => $menu->id,
+                    'vendor_menu_id' => $menu->id,
                 ]);
             }
         }
 
         $pairs = collect();
         foreach ($members as $member) {
-            foreach ($menus->random(6) as $menu) {
+            $selectedMenus = $menus->isNotEmpty()
+                ? $menus->random(min($menus->count(), 3))
+                : collect();
+            foreach ($selectedMenus as $menu) {
                 $pairs->push([$member, $menu]);
             }
         }
@@ -38,7 +43,7 @@ class EngagementSeeder extends Seeder
                 [
                     'user_id' => $member->id,
                     'vendor_id' => $menu->vendor_id,
-                    'menu_id' => $menu->id,
+                    'vendor_menu_id' => $menu->id,
                 ],
                 [
                     'rating' => fake()->numberBetween(1, 5),

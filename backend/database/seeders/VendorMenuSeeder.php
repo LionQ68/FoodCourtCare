@@ -4,48 +4,37 @@ namespace Database\Seeders;
 
 use App\Models\Allergen;
 use App\Models\Category;
-use App\Models\Menu;
+use App\Models\Food;
+use App\Models\FoodVersion;
 use App\Models\Nutrition;
+use App\Models\NutritionSource;
 use App\Models\TasteTag;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\VendorMenu;
 use Illuminate\Database\Seeder;
 
 class VendorMenuSeeder extends Seeder
 {
     public function run(): void
     {
+        // 1. Create or retrieve vendor accounts
         $vendorUsers = User::query()
             ->whereHas('role', fn ($query) => $query->where('slug', 'vendor'))
             ->orderBy('id')
             ->get();
 
         $vendorNames = [
-            'ร้านอิ่มอร่อย',
-            'Healthy Kitchen',
-            'Clean Food Corner',
-            'ครัวบ้านแม่',
-            'ก๋วยเตี๋ยวเรือโบราณ',
-            'ข้าวแกงป้าศรี',
-            'ส้มตำแซ่บหลาย',
-            'ครัวคุณยาย',
-            'Bangkok Bowl',
-            'Daily Thai Plate',
-            'ข้าวมันไก่เจริญสุข',
-            'ครัวคลีนแคลต่ำ',
-            'สลัดสดฟู้ดคอร์ต',
-            'ร้านน้ำหวานเย็นใจ',
-            'ขนมไทยบ้านสวน',
-            'อีสานบ้านเฮา',
-            'โจ๊กหม้อดิน',
-            'หมูแดงฮ่องกง',
-            'ครัวตามสั่งนายต้น',
-            'Noodle Station',
+            'ร้านอิ่มอร่อย', 'Healthy Kitchen', 'Clean Food Corner', 'ครัวบ้านแม่',
+            'ก๋วยเตี๋ยวเรือโบราณ', 'ข้าวแกงป้าศรี', 'ส้มตำแซ่บหลาย', 'ครัวคุณยาย',
+            'Bangkok Bowl', 'Daily Thai Plate', 'ข้าวมันไก่เจริญสุข', 'ครัวคลีนแคลต่ำ',
+            'สลัดสดฟู้ดคอร์ต', 'ร้านน้ำหวานเย็นใจ', 'ขนมไทยบ้านสวน', 'อีสานบ้านเฮา',
+            'โจ๊กหม้อดิน', 'หมูแดงฮ่องกง', 'ครัวตามสั่งนายต้น', 'Noodle Station',
         ];
 
         $vendors = collect($vendorNames)->map(function (string $name, int $index) use ($vendorUsers) {
             return Vendor::query()->updateOrCreate(
-                ['slug' => 'vendor-' . ($index + 1)],
+                ['slug' => 'vendor-'.($index + 1)],
                 [
                     'user_id' => $vendorUsers[$index % $vendorUsers->count()]->id,
                     'name' => $name,
@@ -55,8 +44,9 @@ class VendorMenuSeeder extends Seeder
                         'วัตถุดิบสดใหม่ มีตัวเลือกเพื่อสุขภาพ',
                     ]),
                     'logo' => null,
-                    'phone' => '082' . str_pad((string) ($index + 1), 7, '0', STR_PAD_LEFT),
-                    'location' => 'Food Court Zone ' . fake()->randomElement(['A', 'B', 'C']) . '-' . ($index + 1),
+                    'phone' => '082'.str_pad((string) ($index + 1), 7, '0', STR_PAD_LEFT),
+                    'building' => 'Food Court Zone '.fake()->randomElement(['A', 'B', 'C']),
+                    'booth_number' => 'B'.($index + 1),
                     'opens_at' => fake()->randomElement(['07:00', '07:30', '08:00', '09:00']),
                     'closes_at' => fake()->randomElement(['18:00', '19:00', '20:00', '21:00']),
                     'is_open' => fake()->boolean(90),
@@ -69,36 +59,186 @@ class VendorMenuSeeder extends Seeder
         $categories = Category::query()->pluck('id', 'name');
         $tasteTags = TasteTag::query()->get();
         $allergens = Allergen::query()->get();
-        $menus = $this->menuNames();
+        $foodNames = $this->menuNames();
 
-        foreach ($menus as $index => $name) {
-            $vendor = $vendors[$index % $vendors->count()];
+        // 2. Generate master Food catalog (50+ items)
+        $foods = collect();
+        foreach ($foodNames as $index => $name) {
             $categoryId = $this->categoryIdFor($name, $categories);
-            $price = $this->priceFor($name);
 
-            $menu = Menu::query()->updateOrCreate(
-                ['vendor_id' => $vendor->id, 'slug' => 'menu-' . ($index + 1)],
+            $food = Food::query()->updateOrCreate(
+                ['slug' => 'food-'.($index + 1)],
                 [
                     'category_id' => $categoryId,
                     'name' => $name,
                     'description' => fake()->randomElement([
-                        'ปรุงสดใหม่ เหมาะสำหรับมื้อกลางวันในฟู้ดคอร์ต',
-                        'รสชาติไทยคุ้นเคย เสิร์ฟรวดเร็ว',
-                        'เลือกวัตถุดิบคุณภาพ พร้อมปรับรสตามต้องการ',
-                        'ตัวเลือกยอดนิยมสำหรับคนทำงานและนักศึกษา',
+                        'วัตถุดิบคุณภาพ คัดสรรพิเศษเพื่อคุณ',
+                        'สูตรเด็ดดั้งเดิม อร่อยกลมกล่อม',
+                        'สะอาด ถูกหลักอนามัย เหมาะสำหรับทุกวัย',
                     ]),
-                    'image' => null,
-                    'price' => $price,
-                    'cook_time_minutes' => fake()->numberBetween(5, 25),
-                    'is_recommended' => fake()->boolean(35),
-                    'is_available' => fake()->boolean(94),
+                    'default_image' => null,
                 ]
             );
 
-            Nutrition::query()->updateOrCreate(['menu_id' => $menu->id], $this->nutritionFor($name));
+            // Attach Nutrition to Food via FoodVersion
+            $nutrition = Nutrition::query()->create($this->nutritionFor($name));
+            $manualSource = NutritionSource::query()->where('name', 'Manual')->first();
+            FoodVersion::query()->create([
+                'food_id' => $food->id,
+                'nutrition_id' => $nutrition->id,
+                'nutrition_source_id' => $manualSource?->id,
+                'version' => 1,
+                'is_active' => true,
+            ]);
 
-            $menu->tasteTags()->sync($tasteTags->random(fake()->numberBetween(1, 2))->pluck('id')->all());
-            $menu->allergens()->sync($this->allergenIdsFor($name, $allergens));
+            // Attach Tastes & Allergens to Food (many-to-many)
+            $food->tasteTags()->sync($tasteTags->random(fake()->numberBetween(1, 2))->pluck('id')->all());
+            $food->allergens()->sync($this->allergenIdsFor($name, $allergens));
+
+            $foods->push($food);
+        }
+
+        // 3. Generate VendorMenus: Each of 20 vendors randomly sells 15~30 foods
+        foreach ($vendors as $vendor) {
+            $sellingCount = fake()->numberBetween(15, 30);
+            $selectedFoods = $foods->random($sellingCount);
+
+            foreach ($selectedFoods as $fIndex => $food) {
+                $menu = VendorMenu::query()->updateOrCreate(
+                    [
+                        'vendor_id' => $vendor->id,
+                        'food_id' => $food->id,
+                    ],
+                    [
+                        'price' => $this->priceFor($food->name),
+                        'cook_time_minutes' => fake()->numberBetween(5, 25),
+                        'is_recommended' => fake()->boolean(20),
+                        'is_available' => fake()->boolean(92),
+                        'image' => null,
+                        'special_note' => fake()->optional(0.2)->randomElement([
+                            'สูตรไขมันต่ำ', 'แนะนำโดยเชฟ', 'รสชาติต้นตำรับ',
+                        ]),
+                        'stock' => fake()->numberBetween(10, 100),
+                        'daily_limit' => fake()->numberBetween(50, 150),
+                    ]
+                );
+
+                // Seed Options based on item category/name
+                $foodName = $food->name;
+                $isDrink = str_contains($foodName, 'ชา') || str_contains($foodName, 'น้ำ') || str_contains($foodName, 'กาแฟ') || str_contains($foodName, 'นม') || str_contains($foodName, 'โอเลี้ยง') || str_contains($foodName, 'สมูทตี้');
+                $isNoodle = str_contains($foodName, 'ก๋วย') || str_contains($foodName, 'บะหมี่') || str_contains($foodName, 'เย็นตาโฟ') || str_contains($foodName, 'ราดหน้า') || str_contains($foodName, 'ผัดซีอิ๊ว') || str_contains($foodName, 'ผัดไทย') || str_contains($foodName, 'หอยทอด');
+                $isFriedRice = str_contains($foodName, 'ข้าวผัด') || str_contains($foodName, 'ข้าวกะเพรา');
+
+                if ($isDrink) {
+                    $gSweet = $menu->optionGroups()->create([
+                        'name' => 'ระดับความหวาน',
+                        'selection_type' => 'single',
+                        'minimum' => 1,
+                        'maximum' => 1,
+                        'sort_order' => 1,
+                    ]);
+                    $gSweet->options()->createMany([
+                        ['name' => 'ไม่หวานเลย (0%)', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 1],
+                        ['name' => 'หวานน้อย (25%)', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'หวานปานกลาง (50%)', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 3],
+                        ['name' => 'หวานปกติ (100%)', 'price_adjustment' => 0.00, 'is_default' => true, 'sort_order' => 4],
+                    ]);
+
+                    $gSize = $menu->optionGroups()->create([
+                        'name' => 'ขนาดแก้ว',
+                        'selection_type' => 'single',
+                        'minimum' => 1,
+                        'maximum' => 1,
+                        'sort_order' => 2,
+                    ]);
+                    $gSize->options()->createMany([
+                        ['name' => 'แก้วเล็ก (16 oz)', 'price_adjustment' => 0.00, 'is_default' => true, 'sort_order' => 1],
+                        ['name' => 'แก้วใหญ่ (22 oz)', 'price_adjustment' => 10.00, 'is_default' => false, 'sort_order' => 2],
+                    ]);
+
+                    $gIce = $menu->optionGroups()->create([
+                        'name' => 'น้ำแข็ง',
+                        'selection_type' => 'single',
+                        'minimum' => 1,
+                        'maximum' => 1,
+                        'sort_order' => 3,
+                    ]);
+                    $gIce->options()->createMany([
+                        ['name' => 'น้ำแข็งปกติ', 'price_adjustment' => 0.00, 'is_default' => true, 'sort_order' => 1],
+                        ['name' => 'น้ำแข็งน้อย', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'ไม่ใส่น้ำแข็ง', 'price_adjustment' => 5.00, 'is_default' => false, 'sort_order' => 3],
+                    ]);
+                } elseif ($isNoodle) {
+                    $gSpicy = $menu->optionGroups()->create([
+                        'name' => 'ระดับความเผ็ด',
+                        'selection_type' => 'single',
+                        'minimum' => 1,
+                        'maximum' => 1,
+                        'sort_order' => 1,
+                    ]);
+                    $gSpicy->options()->createMany([
+                        ['name' => 'ไม่เผ็ด', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 1],
+                        ['name' => 'เผ็ดน้อย', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'เผ็ดกลาง', 'price_adjustment' => 0.00, 'is_default' => true, 'sort_order' => 3],
+                        ['name' => 'เผ็ดมาก', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 4],
+                    ]);
+
+                    $gExtras = $menu->optionGroups()->create([
+                        'name' => 'เครื่องเคียงเพิ่มเติม',
+                        'selection_type' => 'multiple',
+                        'minimum' => 0,
+                        'maximum' => 3,
+                        'sort_order' => 2,
+                    ]);
+                    $gExtras->options()->createMany([
+                        ['name' => 'เพิ่มไข่ต้ม', 'price_adjustment' => 10.00, 'is_default' => false, 'sort_order' => 1],
+                        ['name' => 'เพิ่มลูกชิ้นปลา', 'price_adjustment' => 15.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'เพิ่มหมูหมัก', 'price_adjustment' => 20.00, 'is_default' => false, 'sort_order' => 3],
+                        ['name' => 'เพิ่มเกี๊ยวกรอบ', 'price_adjustment' => 5.00, 'is_default' => false, 'sort_order' => 4],
+                    ]);
+                } elseif ($isFriedRice) {
+                    $gSpicy = $menu->optionGroups()->create([
+                        'name' => 'ระดับความเผ็ด',
+                        'selection_type' => 'single',
+                        'minimum' => 1,
+                        'maximum' => 1,
+                        'sort_order' => 1,
+                    ]);
+                    $gSpicy->options()->createMany([
+                        ['name' => 'ไม่เผ็ด', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 1],
+                        ['name' => 'เผ็ดน้อย', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'เผ็ดกลาง', 'price_adjustment' => 0.00, 'is_default' => true, 'sort_order' => 3],
+                        ['name' => 'เผ็ดมาก', 'price_adjustment' => 0.00, 'is_default' => false, 'sort_order' => 4],
+                    ]);
+
+                    $gExtras = $menu->optionGroups()->create([
+                        'name' => 'เพิ่มเนื้อสัตว์ / Toppings',
+                        'selection_type' => 'multiple',
+                        'minimum' => 0,
+                        'maximum' => 3,
+                        'sort_order' => 2,
+                    ]);
+                    $gExtras->options()->createMany([
+                        ['name' => 'เพิ่มไข่ดาว', 'price_adjustment' => 10.00, 'is_default' => false, 'sort_order' => 1],
+                        ['name' => 'เพิ่มไข่เจียว', 'price_adjustment' => 10.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'เพิ่มไส้กรอก', 'price_adjustment' => 25.00, 'is_default' => false, 'sort_order' => 3],
+                        ['name' => 'เพิ่มหมูสับ', 'price_adjustment' => 20.00, 'is_default' => false, 'sort_order' => 4],
+                    ]);
+                } else {
+                    $gSide = $menu->optionGroups()->create([
+                        'name' => 'เครื่องเคียงและเพิ่มเติม',
+                        'selection_type' => 'multiple',
+                        'minimum' => 0,
+                        'maximum' => 2,
+                        'sort_order' => 1,
+                    ]);
+                    $gSide->options()->createMany([
+                        ['name' => 'เพิ่มไข่ดาว', 'price_adjustment' => 10.00, 'is_default' => false, 'sort_order' => 1],
+                        ['name' => 'เพิ่มข้าวเปล่า', 'price_adjustment' => 15.00, 'is_default' => false, 'sort_order' => 2],
+                        ['name' => 'เพิ่มถ้วยซุป', 'price_adjustment' => 5.00, 'is_default' => false, 'sort_order' => 3],
+                    ]);
+                }
+            }
         }
     }
 
@@ -191,25 +331,49 @@ class VendorMenuSeeder extends Seeder
         $byName = $allergens->pluck('id', 'name');
 
         if (str_contains($name, 'กุ้ง') || str_contains($name, 'ทะเล')) {
-            $ids->push($byName['Shrimp'], $byName['Seafood'], $byName['Shellfish']);
+            if (isset($byName['Shrimp'])) {
+                $ids->push($byName['Shrimp']);
+            }
+            if (isset($byName['Seafood'])) {
+                $ids->push($byName['Seafood']);
+            }
+            if (isset($byName['Shellfish'])) {
+                $ids->push($byName['Shellfish']);
+            }
         }
 
         if (str_contains($name, 'ปลา') || str_contains($name, 'ทูน่า') || str_contains($name, 'ซาบะ') || str_contains($name, 'แซลมอน')) {
-            $ids->push($byName['Fish']);
+            if (isset($byName['Fish'])) {
+                $ids->push($byName['Fish']);
+            }
         }
 
         if (str_contains($name, 'ไข่')) {
-            $ids->push($byName['Egg']);
+            if (isset($byName['Egg'])) {
+                $ids->push($byName['Egg']);
+            }
         }
 
         if (str_contains($name, 'นม') || str_contains($name, 'โยเกิร์ต')) {
-            $ids->push($byName['Milk']);
+            if (isset($byName['Milk'])) {
+                $ids->push($byName['Milk']);
+            }
         }
 
         if (str_contains($name, 'ถั่ว') || str_contains($name, 'เต้าหู้')) {
-            $ids->push($byName['Peanut'], $byName['Soy']);
+            if (isset($byName['Peanut'])) {
+                $ids->push($byName['Peanut']);
+            }
+            if (isset($byName['Soy'])) {
+                $ids->push($byName['Soy']);
+            }
         }
 
-        return $ids->merge($allergens->random(fake()->numberBetween(0, 1))->pluck('id'))->unique()->values()->all();
+        $availableAllergens = $allergens->pluck('id');
+        if ($availableAllergens->isNotEmpty()) {
+            $ids = $ids->merge($availableAllergens->random(fake()->numberBetween(0, min(1, $availableAllergens->count()))));
+        }
+
+        return $ids->unique()->values()->all();
     }
 }

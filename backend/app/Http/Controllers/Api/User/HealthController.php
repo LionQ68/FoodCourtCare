@@ -23,18 +23,21 @@ class HealthController extends Controller
     public function show(Request $request): JsonResponse
     {
         $profile = $this->healthService->getProfile($request->user());
+
         return response()->json($profile ? new HealthProfileResource($profile) : null);
     }
 
     public function store(HealthProfileRequest $request): JsonResponse
     {
         $profile = $this->healthService->updateOrCreateProfile($request->user(), $request->validated());
+
         return response()->json(new HealthProfileResource($profile), 201);
     }
 
     public function update(HealthProfileRequest $request): JsonResponse
     {
         $profile = $this->healthService->updateOrCreateProfile($request->user(), $request->validated());
+
         return response()->json(new HealthProfileResource($profile));
     }
 
@@ -46,12 +49,14 @@ class HealthController extends Controller
     public function addDisease(Request $request): JsonResponse
     {
         $this->healthService->addDisease($request->user(), $request->disease_id);
+
         return response()->json(['message' => 'Disease added successfully']);
     }
 
     public function removeDisease(Request $request, int $id): JsonResponse
     {
         $this->healthService->removeDisease($request->user(), $id);
+
         return response()->json(['message' => 'Disease removed successfully']);
     }
 
@@ -63,12 +68,14 @@ class HealthController extends Controller
     public function addAllergy(Request $request): JsonResponse
     {
         $this->healthService->addAllergy($request->user(), $request->allergen_id);
+
         return response()->json(['message' => 'Allergy added successfully']);
     }
 
     public function removeAllergy(Request $request, int $id): JsonResponse
     {
         $this->healthService->removeAllergy($request->user(), $id);
+
         return response()->json(['message' => 'Allergy removed successfully']);
     }
 }

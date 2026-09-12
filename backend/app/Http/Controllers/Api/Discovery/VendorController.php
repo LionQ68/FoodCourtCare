@@ -25,7 +25,8 @@ class VendorController extends Controller
     public function show(int $id): JsonResponse
     {
         $vendor = $this->vendorRepository->find($id);
-        return $vendor 
+
+        return $vendor
             ? response()->json(new VendorResource($vendor))
             : response()->json(['message' => 'Vendor not found'], 404);
     }
@@ -38,6 +39,7 @@ class VendorController extends Controller
     public function search(Request $request): JsonResponse
     {
         $query = $request->get('q', '');
+
         return response()->json(VendorResource::collection($this->vendorRepository->search($query)));
     }
 }

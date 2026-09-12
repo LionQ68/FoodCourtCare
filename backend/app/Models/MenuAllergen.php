@@ -10,5 +10,4 @@ class MenuAllergen extends Model
     use HasFactory;
 
     protected $fillable = ['menu_id', 'allergen_id'];
-
 }

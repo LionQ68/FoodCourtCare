@@ -14,9 +14,28 @@ class QueueController extends Controller
 {
     public function __construct(private QueueService $queueService) {}
 
-    public function byOrder(Order $order) { return new QueueResource($order->queue); }
-    public function status(Queue $queue) { return response()->json(['status' => $queue->status]); }
-    public function logs(Queue $queue) { return QueueLogResource::collection($queue->logs()->latest()->get()); }
-    public function estimate(Queue $queue) { return response()->json(['estimated_wait_minutes' => $queue->estimated_wait_minutes]); }
-    public function updateStatus(QueueStatusRequest $request, Queue $queue) { return new QueueResource($this->queueService->changeStatus($queue, $request->validated('status'), $request->validated('note'), $request->user()->id)); }
+    public function byOrder(Order $order)
+    {
+        return new QueueResource($order->queue);
+    }
+
+    public function status(Queue $queue)
+    {
+        return response()->json(['status' => $queue->status]);
+    }
+
+    public function logs(Queue $queue)
+    {
+        return QueueLogResource::collection($queue->logs()->latest()->get());
+    }
+
+    public function estimate(Queue $queue)
+    {
+        return response()->json(['estimated_wait_minutes' => $queue->estimated_wait_minutes]);
+    }
+
+    public function updateStatus(QueueStatusRequest $request, Queue $queue)
+    {
+        return new QueueResource($this->queueService->changeStatus($queue, $request->validated('status'), $request->validated('note'), $request->user()->id));
+    }
 }

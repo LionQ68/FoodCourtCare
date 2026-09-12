@@ -2,8 +2,8 @@
 
 namespace Database\Factories;
 
-use App\Models\Menu;
 use App\Models\Order;
+use App\Models\VendorMenu;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 class OrderItemFactory extends Factory
@@ -15,7 +15,7 @@ class OrderItemFactory extends Factory
 
         return [
             'order_id' => Order::factory(),
-            'menu_id' => Menu::factory(),
+            'vendor_menu_id' => VendorMenu::factory(),
             'quantity' => $quantity,
             'unit_price' => $unitPrice,
             'total_price' => $unitPrice * $quantity,

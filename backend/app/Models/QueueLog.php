@@ -11,6 +11,13 @@ class QueueLog extends Model
 
     protected $fillable = ['queue_id', 'changed_by', 'from_status', 'to_status', 'note'];
 
-    public function queue() { return $this->belongsTo(Queue::class); }
-    public function changedBy() { return $this->belongsTo(User::class, 'changed_by'); }
+    public function queue()
+    {
+        return $this->belongsTo(Queue::class);
+    }
+
+    public function changedBy()
+    {
+        return $this->belongsTo(User::class, 'changed_by');
+    }
 }

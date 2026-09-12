@@ -18,6 +18,6 @@ class Allergen extends Model
 
     public function menus()
     {
-        return $this->belongsToMany(Menu::class, 'menu_allergens')->withTimestamps();
+        return $this->belongsToMany(Menu::class, 'food_allergens', 'allergen_id', 'food_id', 'id', 'food_id')->withTimestamps();
     }
 }

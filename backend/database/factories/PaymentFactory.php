@@ -18,7 +18,7 @@ class PaymentFactory extends Factory
             'method' => fake()->randomElement(['promptpay', 'credit_card', 'cash', 'mobile_banking']),
             'status' => $status,
             'amount' => fake()->randomFloat(2, 45, 500),
-            'transaction_reference' => $status === 'pending' ? null : 'PAY-' . fake()->unique()->bothify('########????'),
+            'transaction_reference' => $status === 'pending' ? null : 'PAY-'.fake()->unique()->bothify('########????'),
             'paid_at' => $status === 'paid' ? fake()->dateTimeBetween('-45 days', 'now') : null,
         ];
     }

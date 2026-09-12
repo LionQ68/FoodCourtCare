@@ -16,5 +16,13 @@ class Category extends Model
         return ['is_active' => 'boolean'];
     }
 
-    public function menus() { return $this->hasMany(Menu::class); }
+    public function foods()
+    {
+        return $this->hasMany(Food::class);
+    }
+
+    public function menus()
+    {
+        return $this->hasManyThrough(Menu::class, Food::class, 'category_id', 'food_id');
+    }
 }

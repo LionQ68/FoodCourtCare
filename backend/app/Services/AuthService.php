@@ -23,7 +23,7 @@ class AuthService extends BaseService
             ['slug' => 'member'],
             ['name' => 'Member']
         );
-        
+
         $user = $this->userRepository->create([
             'name' => $data['name'],
             'email' => $data['email'],
@@ -40,10 +40,21 @@ class AuthService extends BaseService
     {
         $user = $this->userRepository->findByEmail($data['email']);
 
-        if (!$user || !Hash::check($data['password'], $user->password)) {
+        if (! $user || ! Hash::check($data['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => ['Invalid credentials.'],
             ]);
+        }
+
+        if ($user->hasRole('vendor')) {
+            $vendor = $user->vendors()->first();
+            if ($vendor) {
+                if ($vendor->status === 'pending') {
+                    abort(403, 'Your shop is waiting for administrator approval.');
+                } elseif ($vendor->status === 'rejected') {
+                    abort(403, 'Your vendor application has been rejected.');
+                }
+            }
         }
 
         $token = $user->createToken('auth_token')->plainTextToken;

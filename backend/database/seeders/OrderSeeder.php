@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\Menu;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusLog;
@@ -11,6 +10,7 @@ use App\Models\Queue;
 use App\Models\QueueLog;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\VendorMenu;
 use Illuminate\Database\Seeder;
 
 class OrderSeeder extends Seeder
@@ -23,7 +23,7 @@ class OrderSeeder extends Seeder
         $queueNumbers = $vendors->mapWithKeys(fn ($vendor) => [$vendor->id => 0])->all();
         $statuses = ['pending', 'preparing', 'ready', 'completed', 'cancelled'];
 
-        for ($i = 1; $i <= 200; $i++) {
+        for ($i = 1; $i <= 10; $i++) {
             $vendor = $vendors->random();
             $member = $members->random();
             $status = fake()->randomElement($statuses);
@@ -32,7 +32,7 @@ class OrderSeeder extends Seeder
             $order = Order::query()->create([
                 'user_id' => $member->id,
                 'vendor_id' => $vendor->id,
-                'order_number' => 'FCC-' . now()->format('ymd') . '-' . str_pad((string) $i, 5, '0', STR_PAD_LEFT),
+                'order_number' => 'FCC-'.now()->format('ymd').'-'.str_pad((string) $i, 5, '0', STR_PAD_LEFT),
                 'status' => $status,
                 'subtotal' => 0,
                 'tax' => 0,
@@ -45,7 +45,7 @@ class OrderSeeder extends Seeder
             $subtotal = 0;
             $menus = $vendor->menus->isNotEmpty()
                 ? $vendor->menus->random(min($vendor->menus->count(), fake()->numberBetween(1, 4)))
-                : Menu::query()->inRandomOrder()->limit(fake()->numberBetween(1, 4))->get();
+                : VendorMenu::query()->inRandomOrder()->limit(fake()->numberBetween(1, 4))->get();
 
             foreach ($menus as $menu) {
                 $quantity = fake()->numberBetween(1, 3);
@@ -55,7 +55,7 @@ class OrderSeeder extends Seeder
 
                 OrderItem::query()->create([
                     'order_id' => $order->id,
-                    'menu_id' => $menu->id,
+                    'vendor_menu_id' => $menu->id,
                     'quantity' => $quantity,
                     'unit_price' => $unitPrice,
                     'total_price' => $totalPrice,
@@ -85,6 +85,44 @@ class OrderSeeder extends Seeder
 
             $this->createQueueLogs($queue, $status, $vendorUsers->random()->id);
             $this->createPayment($order, $status);
+        }
+
+        // Seed 1 completed order today for member01
+        $member01 = User::where('email', 'member01@foodcourtcare.test')->first();
+        if ($member01 && $vendors->isNotEmpty()) {
+            $vendor = $vendors->first();
+            if ($vendor->menus->isNotEmpty()) {
+                $order = Order::query()->create([
+                    'user_id' => $member01->id,
+                    'vendor_id' => $vendor->id,
+                    'order_number' => 'FCC-'.now()->format('ymd').'-TODAY',
+                    'status' => 'completed',
+                    'subtotal' => 0,
+                    'tax' => 0,
+                    'total' => 0,
+                    'notes' => 'ขอเผ็ดๆ วันนี้',
+                    'ordered_at' => now(),
+                    'completed_at' => now(),
+                ]);
+
+                $menu = $vendor->menus->first();
+                OrderItem::query()->create([
+                    'order_id' => $order->id,
+                    'vendor_menu_id' => $menu->id,
+                    'quantity' => 1,
+                    'unit_price' => $menu->price,
+                    'total_price' => $menu->price,
+                ]);
+
+                $order->update([
+                    'subtotal' => $menu->price,
+                    'tax' => round($menu->price * 0.07, 2),
+                    'total' => $menu->price + round($menu->price * 0.07, 2),
+                ]);
+
+                $this->createStatusLogs($order, 'completed', $vendorUsers->random()->id);
+                $this->createPayment($order, 'completed');
+            }
         }
     }
 
@@ -174,12 +212,15 @@ class OrderSeeder extends Seeder
 
         Payment::query()->create([
             'order_id' => $order->id,
-            'user_id' => $order->user_id,
-            'method' => fake()->randomElement(['promptpay', 'credit_card', 'cash', 'mobile_banking']),
+            'checkout_session_id' => null,
+            'provider' => 'dummy',
+            'provider_reference' => 'PAY-'.str_pad((string) $order->id, 8, '0', STR_PAD_LEFT),
+            'payment_method' => fake()->randomElement(['promptpay', 'credit_card', 'cash', 'mobile_banking']),
             'status' => $paymentStatus,
             'amount' => $order->total,
-            'transaction_reference' => $paymentStatus === 'pending' ? null : 'PAY-' . str_pad((string) $order->id, 8, '0', STR_PAD_LEFT),
+            'currency' => 'THB',
             'paid_at' => $paymentStatus === 'paid' ? ($order->completed_at ?? fake()->dateTimeBetween($order->ordered_at, 'now')) : null,
+            'raw_payload' => null,
         ]);
     }
 }

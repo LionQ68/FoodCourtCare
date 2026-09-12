@@ -2,12 +2,19 @@
 
 namespace Database\Factories;
 
+use App\Models\User;
+use App\Models\VendorMenu;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 class RecommendationFactory extends Factory
 {
     public function definition(): array
     {
-        return ['user_id' => \App\Models\User::factory(), 'menu_id' => \App\Models\Menu::factory(), 'reason' => fake()->sentence(), 'score' => fake()->randomFloat(2, 50, 100)];
+        return [
+            'user_id' => User::factory(),
+            'vendor_menu_id' => VendorMenu::factory(),
+            'reason' => fake()->sentence(),
+            'score' => fake()->randomFloat(2, 50, 100),
+        ];
     }
 }

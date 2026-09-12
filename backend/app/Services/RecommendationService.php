@@ -2,111 +2,138 @@
 
 namespace App\Services;
 
-use App\Models\Menu;
-use App\Models\Recommendation;
 use App\Models\User;
-use App\Repositories\Contracts\MenuRepositoryInterface;
+use App\Repositories\Contracts\RecommendationRepositoryInterface;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 
 class RecommendationService extends BaseService
 {
-    private MenuRepositoryInterface $menuRepository;
+    private RecommendationRepositoryInterface $recommendationRepository;
 
-    public function __construct(MenuRepositoryInterface $menuRepository)
+    private HealthRankingService $healthRankingService;
+
+    public function __construct(
+        RecommendationRepositoryInterface $recommendationRepository,
+        ?HealthRankingService $healthRankingService = null
+    ) {
+        $this->recommendationRepository = $recommendationRepository;
+        $this->healthRankingService = $healthRankingService ?? app(HealthRankingService::class);
+    }
+
+    public function getGeneral(User $user)
     {
-        $this->menuRepository = $menuRepository;
+        // 1. Fetch safe candidate menus using the shared SQL safety pipeline
+        $candidates = $this->recommendationRepository->getHealthRecommendations($user);
+
+        // 2. Apply the existing safety filter, then rank compatible menus by nutrition suitability.
+        $filteredItems = $this->healthRankingService->filterCompatible($user, $candidates);
+
+        return $this->paginateCollection(collect($filteredItems));
+    }
+
+    public function getHealth(User $user)
+    {
+        $healthProfile = $user->healthProfile;
+        if (! $healthProfile) {
+            abort(404, 'Health profile not found.');
+        }
+
+        $candidates = $this->recommendationRepository->getHealthRecommendations($user);
+        $filtered = $this->healthRankingService->filterCompatible($user, $candidates);
+
+        return $this->paginateCollection(collect($filtered));
+    }
+
+    public function getBMI(User $user)
+    {
+        $healthProfile = $user->healthProfile;
+        if (! $healthProfile) {
+            abort(404, 'Health profile not found.');
+        }
+
+        $candidates = $this->recommendationRepository->getBMIRecommendations($user);
+        $filtered = $this->healthRankingService->filterCompatible($user, $candidates);
+
+        return $this->paginateCollection(collect($filtered));
+    }
+
+    public function getDisease(User $user)
+    {
+        $candidates = $this->recommendationRepository->getDiseaseRecommendations($user);
+        $filtered = $this->healthRankingService->filterCompatible($user, $candidates);
+
+        return $this->paginateCollection(collect($filtered));
+    }
+
+    public function getHomeGroups(User $user): array
+    {
+        $candidates = $this->recommendationRepository->getHealthRecommendations($user);
+        $filteredItems = $this->healthRankingService->filterCompatible($user, $candidates);
+
+        $meals = [];
+        $drinksDessertsSnacks = [];
+        $other = [];
+
+        $mealSlugs = ['healthy-food', 'made-to-order', 'curry-on-rice', 'noodles', 'northern-food'];
+        $secondarySlugs = ['drinks-desserts', 'drinks', 'beverages', 'desserts', 'snacks', 'ice-cream'];
+
+        foreach ($filteredItems as $item) {
+            $slug = strtolower(trim($item['menu']->food?->category?->slug ?? ''));
+
+            if (in_array($slug, $secondarySlugs, true)) {
+                if (count($drinksDessertsSnacks) < 6) {
+                    $drinksDessertsSnacks[] = $item;
+                }
+            } elseif (in_array($slug, $mealSlugs, true)) {
+                $meals[] = $item;
+            } else {
+                if (count($other) < 6) {
+                    $other[] = $item;
+                }
+            }
+        }
+
+        return [
+            'meals' => $meals,
+            'drinks_desserts_snacks' => $drinksDessertsSnacks,
+            'other' => $other,
+            'meta' => [
+                'meal_limit' => null,
+                'secondary_limit' => 6,
+                'other_limit' => 6,
+            ],
+        ];
     }
 
     public function getByHealth(User $user)
     {
-        $query = Menu::query()->with('nutrition');
+        $candidates = $this->recommendationRepository->getHealthRecommendations($user);
+        $filtered = $this->healthRankingService->filterCompatible($user, $candidates);
 
-        // Logic for BMI
-        if ($user->healthProfile && $user->healthProfile->bmi > 25) {
-            $query->whereHas('nutrition', function($q) {
-                $q->where('calories', '<', 500);
-            });
-        }
-
-        // Logic for Allergies
-        $allergyIds = $user->allergens->pluck('id')->toArray();
-        if (!empty($allergyIds)) {
-            $query->whereDoesntHave('allergens', function($q) use ($allergyIds) {
-                $q->whereIn('allergens.id', $allergyIds);
-            });
-        }
-
-        return $query->limit(10)->get();
+        return collect($filtered)->take(10)->map(fn ($item) => $item['menu']);
     }
 
     public function refreshFor(User $user): Collection
     {
-        $menus = $this->getByHealth($user);
-        $menuIds = $menus->pluck('id')->all();
+        $candidates = $this->recommendationRepository->getHealthRecommendations($user);
+        $filteredItems = $this->healthRankingService->filterCompatible($user, $candidates);
 
-        $user->recommendations()
-            ->when($menuIds !== [], fn ($query) => $query->whereNotIn('menu_id', $menuIds))
-            ->when($menuIds === [], fn ($query) => $query)
-            ->delete();
-
-        return $menus->map(function (Menu $menu) use ($user) {
-            return Recommendation::query()->updateOrCreate(
-                [
-                    'user_id' => $user->id,
-                    'menu_id' => $menu->id,
-                ],
-                [
-                    'reason' => $this->reasonFor($user, $menu),
-                    'score' => $this->scoreFor($user, $menu),
-                ]
-            );
-        });
+        return collect($filteredItems);
     }
 
-    private function scoreFor(User $user, Menu $menu): float
+    private function paginateCollection(Collection $items, $perPage = 15)
     {
-        $score = 70.0;
-        $nutrition = $menu->nutrition;
+        $page = Paginator::resolveCurrentPage() ?: 1;
+        $offset = ($page * $perPage) - $perPage;
 
-        if ($nutrition === null) {
-            return $score;
-        }
-
-        if ($user->healthProfile?->bmi > 25 && $nutrition->calories <= 500) {
-            $score += 12;
-        }
-
-        if ($nutrition->sodium <= 700) {
-            $score += 8;
-        }
-
-        if ($nutrition->protein >= 20) {
-            $score += 6;
-        }
-
-        if ($nutrition->sugar <= 10) {
-            $score += 4;
-        }
-
-        return min(99.99, round($score, 2));
-    }
-
-    private function reasonFor(User $user, Menu $menu): string
-    {
-        $nutrition = $menu->nutrition;
-
-        if ($user->healthProfile?->bmi > 25 && $nutrition?->calories <= 500) {
-            return 'เหมาะกับเป้าหมายควบคุมน้ำหนักและมีแคลอรีไม่สูง';
-        }
-
-        if ($nutrition?->sodium <= 700) {
-            return 'เป็นตัวเลือกที่โซเดียมไม่สูง เหมาะกับการดูแลสุขภาพ';
-        }
-
-        if ($nutrition?->protein >= 20) {
-            return 'มีโปรตีนดี เหมาะสำหรับมื้อหลักในฟู้ดคอร์ต';
-        }
-
-        return 'เมนูนี้ไม่พบสารก่อภูมิแพ้ที่ตรงกับโปรไฟล์ของคุณ';
+        return new LengthAwarePaginator(
+            $items->slice($offset, $perPage)->values(),
+            $items->count(),
+            $perPage,
+            $page,
+            ['path' => Paginator::resolveCurrentPath()]
+        );
     }
 }

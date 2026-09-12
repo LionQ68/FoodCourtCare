@@ -11,5 +11,8 @@ class TasteTag extends Model
 
     protected $fillable = ['name', 'slug'];
 
-    public function menus() { return $this->belongsToMany(Menu::class, 'menu_tastes')->withTimestamps(); }
+    public function menus()
+    {
+        return $this->belongsToMany(Menu::class, 'food_tastes', 'taste_tag_id', 'food_id', 'id', 'food_id')->withTimestamps();
+    }
 }

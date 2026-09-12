@@ -1,21 +1,50 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/category.dart';
-import '../../domain/models/menu_item.dart';
+import '../../domain/models/vendor_menu.dart';
+import '../../domain/models/menu_nutrition_impact.dart';
+import '../../domain/models/option_group.dart';
+import '../../application/menu_service.dart';
+import '../../../../core/cache/cache_service.dart';
 
-// List of all dummy categories
-final categoriesProvider = Provider<List<FoodCategory>>((ref) {
-  return const [
-    FoodCategory(id: 'all', name: 'ทั้งหมด'),
-    FoodCategory(id: 'fried', name: 'ทอด'),
-    FoodCategory(id: 'boiled', name: 'ต้ม'),
-    FoodCategory(id: 'noodle', name: 'ก๋วยเตี๋ยว'),
-    FoodCategory(id: 'stir_fry', name: 'ผัด'),
-    FoodCategory(id: 'dessert', name: 'ของหวาน'),
-    FoodCategory(id: 'drink', name: 'เครื่องดื่ม'),
-  ];
-});
+class CategoriesNotifier extends Notifier<List<FoodCategory>> {
+  @override
+  List<FoodCategory> build() {
+    // IDs match actual database categories table
+    final initial = const [
+      FoodCategory(id: 'all', name: 'ทั้งหมด'),
+      FoodCategory(id: '1', name: 'อาหารตามสั่ง'),
+      FoodCategory(id: '9', name: 'ข้าวราดแกง'),
+      FoodCategory(id: '10', name: 'ก๋วยเตี๋ยวและเส้น'),
+      FoodCategory(id: '12', name: 'ของทานเล่น'),
+      FoodCategory(id: '13', name: 'เครื่องดื่มและของหวาน'),
+      FoodCategory(id: '14', name: 'อาหารเพื่อสุขภาพ'),
+    ];
+    Future.microtask(() => fetchCategories());
+    return initial;
+  }
 
-// Active selected category notifier
+  Future<void> fetchCategories() async {
+    try {
+      final service = ref.read(menuServiceProvider);
+      // Clear old cache to ensure fresh category data from API
+      final cache = ref.read(cacheServiceProvider);
+      await cache.delete('categories');
+      final list = await service.getCategories();
+      if (list.isNotEmpty) {
+        state = [const FoodCategory(id: 'all', name: 'ทั้งหมด'), ...list];
+      }
+    } catch (_) {
+      // Keep static initial categorizations on failure
+    }
+  }
+}
+
+final categoriesProvider =
+    NotifierProvider<CategoriesNotifier, List<FoodCategory>>(() {
+      return CategoriesNotifier();
+    });
+
 class SelectedCategoryIdNotifier extends Notifier<String> {
   @override
   String build() => 'all';
@@ -23,148 +52,191 @@ class SelectedCategoryIdNotifier extends Notifier<String> {
   void selectCategory(String id) => state = id;
 }
 
-final selectedCategoryIdProvider = NotifierProvider<SelectedCategoryIdNotifier, String>(() {
-  return SelectedCategoryIdNotifier();
-});
+final selectedCategoryIdProvider =
+    NotifierProvider<SelectedCategoryIdNotifier, String>(() {
+      return SelectedCategoryIdNotifier();
+    });
 
-// Active search query notifier
 class SearchQueryNotifier extends Notifier<String> {
-  @override
-  String build() => '';
+  Timer? _debounceTimer;
 
-  void setQuery(String query) => state = query;
+  @override
+  String build() {
+    ref.onDispose(() {
+      _debounceTimer?.cancel();
+    });
+    return '';
+  }
+
+  void setQuery(String query) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+      state = query;
+    });
+  }
 }
 
 final searchQueryProvider = NotifierProvider<SearchQueryNotifier, String>(() {
   return SearchQueryNotifier();
 });
 
-// All menu items provider
-final allMenuItemsProvider = Provider<List<MenuItem>>((ref) {
-  return const [
-    MenuItem(
-      id: '1',
-      name: 'ปีกไก่ทอดน้ำปลา',
-      imagePath: 'assets/images/fried_chicken.jpg',
-      cookingTime: '10 นาที',
-      price: 65,
-      rating: 4.8,
-      categoryId: 'fried',
-      vendorName: 'ร้านไก่ทอดป้าชู',
-      calories: 340,
-      isRush: true,
-    ),
-    MenuItem(
-      id: '2',
-      name: 'กะเพราหมูสับไข่ดาว',
-      imagePath: 'assets/images/pad_thai.jpg',
-      cookingTime: '8 นาที',
-      price: 60,
-      rating: 4.9,
-      categoryId: 'stir_fry',
-      vendorName: 'กะเพราแท้ครัวคุณยาย',
-      calories: 520,
-      isRecommended: true,
-      isRush: true,
-    ),
-    MenuItem(
-      id: '3',
-      name: 'ต้มยำกุ้งน้ำข้น',
-      imagePath: 'assets/images/pad_thai.jpg',
-      cookingTime: '15 นาที',
-      price: 120,
-      rating: 4.7,
-      categoryId: 'boiled',
-      vendorName: 'ต้มยำรสเด็ด',
-      calories: 290,
-      isRecommended: true,
-    ),
-    MenuItem(
-      id: '4',
-      name: 'ผัดไทยกุ้งสด',
-      imagePath: 'assets/images/pad_thai.jpg',
-      cookingTime: '12 นาที',
-      price: 75,
-      rating: 4.8,
-      categoryId: 'stir_fry',
-      vendorName: 'ผัดไทยร้อยปี',
-      calories: 450,
-      isRecommended: true,
-    ),
-    MenuItem(
-      id: '5',
-      name: 'เส้นเล็กต้มยำหมูบะช่อ',
-      imagePath: 'assets/images/pad_thai.jpg',
-      cookingTime: '5 นาที',
-      price: 55,
-      rating: 4.6,
-      categoryId: 'noodle',
-      vendorName: 'เตี๋ยวหมูโบราณ',
-      calories: 380,
-      isRush: true,
-    ),
-    MenuItem(
-      id: '6',
-      name: 'ชานมเย็นไข่มุก',
-      imagePath: 'assets/images/iced_tea.jpg',
-      cookingTime: '3 นาที',
-      price: 45,
-      rating: 4.5,
-      categoryId: 'drink',
-      vendorName: 'ชาตราสยาม',
-      calories: 280,
-      isRush: true,
-    ),
-    MenuItem(
-      id: '7',
-      name: 'ข้าวเหนียวมะม่วง',
-      imagePath: 'assets/images/pad_thai.jpg',
-      cookingTime: '7 นาที',
-      price: 80,
-      rating: 4.9,
-      categoryId: 'dessert',
-      vendorName: 'หวานเย็นคาเฟ่',
-      calories: 420,
-      isRecommended: true,
-    ),
-    MenuItem(
-      id: '8',
-      name: 'กล้วยทอดร้อนๆ',
-      imagePath: 'assets/images/fried_chicken.jpg',
-      cookingTime: '4 นาที',
-      price: 35,
-      rating: 4.4,
-      categoryId: 'fried',
-      vendorName: 'กล้วยทอดสะพานลอย',
-      calories: 240,
-      isRush: true,
-    ),
-  ];
+// Cache first page of all menus
+final allMenuItemsProvider = FutureProvider<List<VendorMenu>>((ref) async {
+  final service = ref.watch(menuServiceProvider);
+  return await service.getMenus(page: 1);
 });
 
-// Filtered menu items provider
-final filteredMenuItemsProvider = Provider<List<MenuItem>>((ref) {
-  final allItems = ref.watch(allMenuItemsProvider);
-  final selectedCatId = ref.watch(selectedCategoryIdProvider);
-  final query = ref.watch(searchQueryProvider).toLowerCase();
-
-  return allItems.where((item) {
-    final matchesCategory = selectedCatId == 'all' || item.categoryId == selectedCatId;
-    final matchesSearch = query.isEmpty ||
-        item.name.toLowerCase().contains(query) ||
-        item.vendorName.toLowerCase().contains(query);
-    return matchesCategory && matchesSearch;
-  }).toList();
+final vendorMenuItemsProvider = FutureProvider.family<List<VendorMenu>, int>((
+  ref,
+  vendorId,
+) async {
+  final service = ref.watch(menuServiceProvider);
+  return service.getMenusByVendor(vendorId);
 });
 
-// Rush menu items
-final rushMenuItemsProvider = Provider<List<MenuItem>>((ref) {
-  final allItems = ref.watch(allMenuItemsProvider);
+// Paginated Menus State definition
+class PaginatedMenusState {
+  final List<VendorMenu> items;
+  final int page;
+  final bool hasMore;
+  final bool isLoading;
+  final String? error;
+
+  const PaginatedMenusState({
+    required this.items,
+    required this.page,
+    required this.hasMore,
+    required this.isLoading,
+    this.error,
+  });
+
+  PaginatedMenusState copyWith({
+    List<VendorMenu>? items,
+    int? page,
+    bool? hasMore,
+    bool? isLoading,
+    String? error,
+  }) {
+    return PaginatedMenusState(
+      items: items ?? this.items,
+      page: page ?? this.page,
+      hasMore: hasMore ?? this.hasMore,
+      isLoading: isLoading ?? this.isLoading,
+      error: error,
+    );
+  }
+}
+
+// Notifier to handle loading and appending pages of menu items
+class FilteredMenusNotifier extends Notifier<PaginatedMenusState> {
+  @override
+  PaginatedMenusState build() {
+    ref.watch(selectedCategoryIdProvider);
+    ref.watch(searchQueryProvider);
+
+    Future.microtask(() => fetchNextPage(isRefresh: true));
+
+    return const PaginatedMenusState(
+      items: [],
+      page: 0,
+      hasMore: true,
+      isLoading: false,
+    );
+  }
+
+  Future<void> fetchNextPage({bool isRefresh = false}) async {
+    if (state.isLoading) return;
+    if (!state.hasMore && !isRefresh) return;
+
+    final targetPage = isRefresh ? 1 : state.page + 1;
+    state = state.copyWith(isLoading: true, error: null);
+
+    try {
+      final categoryId = ref.read(selectedCategoryIdProvider);
+      final query = ref.read(searchQueryProvider);
+      final service = ref.read(menuServiceProvider);
+
+      List<VendorMenu> newItems;
+      if (query.isNotEmpty) {
+        newItems = await service.searchMenus(query, page: targetPage);
+      } else if (categoryId != 'all') {
+        final catIdInt = int.tryParse(categoryId) ?? 1;
+        newItems = await service.getMenusByCategory(catIdInt, page: targetPage);
+      } else {
+        newItems = await service.getMenus(page: targetPage);
+      }
+
+      state = state.copyWith(
+        items: isRefresh ? newItems : [...state.items, ...newItems],
+        page: targetPage,
+        hasMore: newItems.length >= 15,
+        isLoading: false,
+      );
+    } catch (e) {
+      if (e.toString().contains('cancelled')) {
+        // Silent catch for cancelled request
+        return;
+      }
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+}
+
+final filteredMenusStateProvider =
+    NotifierProvider<FilteredMenusNotifier, PaginatedMenusState>(() {
+      return FilteredMenusNotifier();
+    });
+
+// Expose paginated results matching AsyncValue signature
+final filteredMenuItemsProvider = Provider<AsyncValue<List<VendorMenu>>>((ref) {
+  final state = ref.watch(filteredMenusStateProvider);
+  if (state.isLoading && state.items.isEmpty) {
+    return const AsyncValue.loading();
+  }
+  if (state.error != null && state.items.isEmpty) {
+    return AsyncValue.error(state.error!, StackTrace.current);
+  }
+  return AsyncValue.data(state.items);
+});
+
+// Filters rush menu items (cook time <= 10 minutes)
+final rushMenuItemsProvider = FutureProvider<List<VendorMenu>>((ref) async {
+  final allItems = await ref.watch(allMenuItemsProvider.future);
   return allItems.where((item) => item.isRush).toList();
 });
 
-// Recommended menu items
-final recommendedMenuItemsProvider = Provider<List<MenuItem>>((ref) {
-  final allItems = ref.watch(allMenuItemsProvider);
-  return allItems.where((item) => item.isRecommended).toList();
+// Fetch menu detail by ID
+final menuDetailProvider = FutureProvider.family<VendorMenu, int>((
+  ref,
+  id,
+) async {
+  final service = ref.watch(menuServiceProvider);
+  return await service.getMenuDetail(id);
+});
+
+// Fetch menu nutrition detail by ID
+final menuNutritionProvider = FutureProvider.family<Map<String, dynamic>, int>((
+  ref,
+  id,
+) async {
+  final service = ref.watch(menuServiceProvider);
+  return await service.getMenuNutrition(id);
+});
+
+final menuNutritionImpactProvider =
+    FutureProvider.family<MenuNutritionImpact, ({int menuId, int quantity})>((
+      ref,
+      input,
+    ) async {
+      final service = ref.watch(menuServiceProvider);
+      return service.getMenuNutritionImpact(input.menuId, input.quantity);
+    });
+
+// Fetch options for a menu
+final menuOptionsProvider = FutureProvider.family<List<MenuOptionGroup>, int>((
+  ref,
+  id,
+) async {
+  final service = ref.watch(menuServiceProvider);
+  return await service.getMenuOptions(id);
 });

@@ -10,5 +10,4 @@ class MenuTaste extends Model
     use HasFactory;
 
     protected $fillable = ['menu_id', 'taste_tag_id'];
-
 }

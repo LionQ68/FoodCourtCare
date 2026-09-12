@@ -16,7 +16,7 @@ class OrderRequest extends FormRequest
         return [
             'vendor_id' => ['required', 'exists:vendors,id'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.menu_id' => ['required', 'exists:menus,id'],
+            'items.*.menu_id' => ['required', 'exists:vendor_menus,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.notes' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],

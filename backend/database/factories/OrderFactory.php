@@ -18,7 +18,7 @@ class OrderFactory extends Factory
         return [
             'user_id' => User::factory()->role('member'),
             'vendor_id' => Vendor::factory(),
-            'order_number' => 'FCC-' . fake()->unique()->numerify('########'),
+            'order_number' => 'FCC-'.fake()->unique()->numerify('########'),
             'status' => $status,
             'subtotal' => $subtotal,
             'tax' => $tax,

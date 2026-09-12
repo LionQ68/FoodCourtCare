@@ -22,13 +22,13 @@ class MenuFactory extends Factory
             'สลัดอกไก่',
             'ชาไทยเย็น',
             'บัวลอยน้ำขิง',
-        ]) . ' ' . fake()->unique()->numberBetween(1, 999);
+        ]).' '.fake()->unique()->numberBetween(1, 999);
 
         return [
             'vendor_id' => Vendor::factory(),
             'category_id' => Category::factory(),
             'name' => $name,
-            'slug' => 'menu-' . Str::lower(Str::random(8)),
+            'slug' => 'menu-'.Str::lower(Str::random(8)),
             'description' => fake()->randomElement([
                 'ปรุงสดใหม่ เสิร์ฟร้อน เหมาะสำหรับมื้อกลางวัน',
                 'สูตรฟู้ดคอร์ตยอดนิยม รสชาติเข้มข้น',

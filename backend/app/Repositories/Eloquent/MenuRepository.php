@@ -14,30 +14,48 @@ class MenuRepository extends BaseRepository implements MenuRepositoryInterface
 
     public function search(string $query)
     {
-        return $this->model->where('name', 'like', "%{$query}%")
+        return $this->model->newQuery()
+            ->whereHas('food', function ($q) use ($query) {
+                $q->where('name', 'like', "%{$query}%");
+            })
             ->where('is_available', true)
+            ->with(['food.nutrition', 'food.activeRecipe.ingredients', 'vendor'])
             ->get();
     }
 
     public function getByCategory(int $categoryId)
     {
-        return $this->model->where('category_id', $categoryId)->get();
+        return $this->model->newQuery()
+            ->whereHas('food', function ($q) use ($categoryId) {
+                $q->where('category_id', $categoryId);
+            })
+            ->with(['food.nutrition', 'food.activeRecipe.ingredients', 'vendor'])
+            ->get();
     }
 
     public function getByTaste(int $tasteId)
     {
-        return $this->model->whereHas('tasteTags', function($q) use ($tasteId) {
-            $q->where('taste_tags.id', $tasteId);
-        })->get();
+        return $this->model->newQuery()
+            ->whereHas('tasteTags', function ($q) use ($tasteId) {
+                $q->where('taste_tags.id', $tasteId);
+            })
+            ->with(['food.nutrition', 'food.activeRecipe.ingredients', 'vendor'])
+            ->get();
     }
 
     public function getByBudget(float $maxPrice)
     {
-        return $this->model->where('price', '<=', $maxPrice)->get();
+        return $this->model->newQuery()
+            ->where('price', '<=', $maxPrice)
+            ->with(['food.nutrition', 'food.activeRecipe.ingredients', 'vendor'])
+            ->get();
     }
 
     public function getByCookTime(int $maxMinutes)
     {
-        return $this->model->where('cook_time', '<=', $maxMinutes)->get();
+        return $this->model->newQuery()
+            ->where('cook_time_minutes', '<=', $maxMinutes)
+            ->with(['food.nutrition', 'food.activeRecipe.ingredients', 'vendor'])
+            ->get();
     }
 }

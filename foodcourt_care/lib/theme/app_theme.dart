@@ -31,37 +31,31 @@ class AppTheme {
             color: textDarkGray,
             fontWeight: FontWeight.w600,
           ),
-          bodyLarge: const TextStyle(
-            color: textDarkGray,
-          ),
-          bodyMedium: const TextStyle(
-            color: textMediumGray,
-          ),
+          bodyLarge: const TextStyle(color: textDarkGray),
+          bodyMedium: const TextStyle(color: textMediumGray),
         ),
       ),
       cardTheme: CardThemeData(
         color: cardColor,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     );
   }
 
   static List<BoxShadow> get softShadow => [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.04),
-          blurRadius: 10,
-          offset: const Offset(0, 4),
-        ),
-      ];
+    BoxShadow(
+      color: Colors.black.withValues(alpha: 0.04),
+      blurRadius: 10,
+      offset: const Offset(0, 4),
+    ),
+  ];
 
   static List<BoxShadow> get cardShadow => [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.06),
-          blurRadius: 15,
-          offset: const Offset(0, 5),
-        ),
-      ];
+    BoxShadow(
+      color: Colors.black.withValues(alpha: 0.06),
+      blurRadius: 15,
+      offset: const Offset(0, 5),
+    ),
+  ];
 }

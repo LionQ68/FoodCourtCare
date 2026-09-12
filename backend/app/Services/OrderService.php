@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Menu;
 use App\Models\Order;
+use App\Models\Queue;
 use App\Models\User;
 use App\Repositories\Contracts\OrderRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -50,19 +51,20 @@ class OrderService extends BaseService
                 $subtotal += $totalPrice;
 
                 $order->items()->create([
-                    'menu_id' => $menu->id,
+                    'vendor_menu_id' => $menu->id,
                     'quantity' => $quantity,
                     'unit_price' => $unitPrice,
                     'total_price' => $totalPrice,
                     'notes' => $item['notes'] ?? null,
+                    'nutrition_snapshot' => $this->nutritionSnapshotForMenu($menu),
                 ]);
             }
 
-            $tax = round($subtotal * 0.07, 2);
+            $pricing = app(PricingService::class)->calculateOrder($subtotal, User::find($userId));
             $order->update([
-                'subtotal' => $subtotal,
-                'tax' => $tax,
-                'total' => $subtotal + $tax,
+                'subtotal' => $pricing['subtotal'],
+                'tax' => $pricing['vat'],
+                'total' => $pricing['grand_total'],
             ]);
 
             $order->statusLogs()->create([
@@ -111,6 +113,10 @@ class OrderService extends BaseService
                 'note' => $note,
             ]);
 
+            if ($status === 'paid') {
+                app(KitchenService::class)->createTicketsFromOrder($order);
+            }
+
             if ($order->queue) {
                 $queueStatus = $this->queueStatusFor($status);
                 $order->queue->update([
@@ -135,6 +141,7 @@ class OrderService extends BaseService
     {
         $menuIds = collect($data['items'])->pluck('menu_id')->map(fn ($id) => (int) $id)->unique()->values();
         $menus = Menu::query()
+            ->with('nutrition')
             ->whereIn('id', $menuIds)
             ->where('vendor_id', $data['vendor_id'])
             ->where('is_available', true)
@@ -151,10 +158,16 @@ class OrderService extends BaseService
 
     private function nextQueueNumber(int $vendorId): int
     {
-        return ((int) Order::query()
+        DB::table('vendors')
+            ->where('id', $vendorId)
+            ->lockForUpdate()
+            ->value('id');
+
+        return ((int) Queue::query()
             ->where('vendor_id', $vendorId)
-            ->whereDate('created_at', now()->toDateString())
-            ->count());
+            ->orderByDesc('queue_number')
+            ->lockForUpdate()
+            ->value('queue_number')) + 1;
     }
 
     private function estimatedWaitMinutes(int $itemCount): int
@@ -165,7 +178,7 @@ class OrderService extends BaseService
     private function generateOrderNumber(): string
     {
         do {
-            $orderNumber = 'FCC-' . now()->format('ymdHis') . '-' . random_int(1000, 9999);
+            $orderNumber = 'FCC-'.now()->format('ymdHis').'-'.random_int(1000, 9999);
         } while (Order::query()->where('order_number', $orderNumber)->exists());
 
         return $orderNumber;
@@ -179,5 +192,17 @@ class OrderService extends BaseService
             'cancelled' => 'cancelled',
             default => 'waiting',
         };
+    }
+
+    private function nutritionSnapshotForMenu(Menu $menu): array
+    {
+        return [
+            'calories' => (float) ($menu->nutrition?->calories ?? 0),
+            'protein' => (float) ($menu->nutrition?->protein ?? 0),
+            'carbs' => (float) ($menu->nutrition?->carbs ?? 0),
+            'fat' => (float) ($menu->nutrition?->fat ?? 0),
+            'sugar' => (float) ($menu->nutrition?->sugar ?? 0),
+            'sodium' => (float) ($menu->nutrition?->sodium ?? 0),
+        ];
     }
 }

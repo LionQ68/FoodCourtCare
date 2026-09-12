@@ -18,7 +18,6 @@ class VendorRequest extends FormRequest
             'description' => ['nullable', 'string'],
             'logo' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
-            'location' => ['nullable', 'string', 'max:255'],
             'opens_at' => ['nullable', 'date_format:H:i'],
             'closes_at' => ['nullable', 'date_format:H:i'],
             'is_open' => ['boolean'],

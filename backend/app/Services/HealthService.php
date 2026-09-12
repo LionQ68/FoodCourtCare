@@ -22,7 +22,7 @@ class HealthService extends BaseService
     public function updateOrCreateProfile(User $user, array $data)
     {
         $bmi = $data['weight'] / (($data['height'] / 100) ** 2);
-        
+
         return $user->healthProfile()->updateOrCreate(
             ['user_id' => $user->id],
             array_merge($data, ['bmi' => round($bmi, 2)])

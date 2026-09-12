@@ -27,13 +27,13 @@ class UserSeeder extends Seeder
             ]
         );
 
-        for ($i = 1; $i <= 10; $i++) {
+        for ($i = 1; $i <= 5; $i++) {
             User::query()->updateOrCreate(
                 ['email' => sprintf('vendor%02d@foodcourtcare.test', $i)],
                 [
                     'role_id' => $vendorRole->id,
-                    'name' => fake()->randomElement(['คุณสมชาย', 'คุณมาลี', 'คุณนิรันดร์', 'คุณอรทัย', 'คุณกิตติ']) . ' เจ้าของร้าน ' . $i,
-                    'phone' => '081' . str_pad((string) $i, 7, '0', STR_PAD_LEFT),
+                    'name' => fake()->randomElement(['คุณสมชาย', 'คุณมาลี', 'คุณนิรันดร์', 'คุณอรทัย', 'คุณกิตติ']).' เจ้าของร้าน '.$i,
+                    'phone' => '081'.str_pad((string) $i, 7, '0', STR_PAD_LEFT),
                     'is_active' => true,
                     'email_verified_at' => now(),
                     'password' => Hash::make('password'),
@@ -41,13 +41,13 @@ class UserSeeder extends Seeder
             );
         }
 
-        for ($i = 1; $i <= 50; $i++) {
+        for ($i = 1; $i <= 3; $i++) {
             User::query()->updateOrCreate(
                 ['email' => sprintf('member%02d@foodcourtcare.test', $i)],
                 [
                     'role_id' => $memberRole->id,
                     'name' => fake()->name(),
-                    'phone' => '089' . str_pad((string) $i, 7, '0', STR_PAD_LEFT),
+                    'phone' => '089'.str_pad((string) $i, 7, '0', STR_PAD_LEFT),
                     'is_active' => true,
                     'email_verified_at' => now(),
                     'password' => Hash::make('password'),

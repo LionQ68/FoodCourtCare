@@ -1,0 +1,19 @@
+Phase 12B.1 nutrition baseline comparison
+
+exact_snapshot_match: true
+
+Counts before and immediately after localization migration:
+- ingredients: 23 -> 23
+- global ingredients: 23 -> 23
+- aliases: 55 -> 55
+- recipe links: 105 -> 105
+
+Recipe 32:
+- nutrition before/after: calories 233, protein 19.5, carbs 1.7, fat 16.5, sugar 1.7, sodium 186
+- converted_quantity_g before/after: ingredient 7 = 150
+
+Recipe 33:
+- nutrition before/after: calories 1152, protein 44.3, carbs 163.9, fat 33.1, sugar 0.7, sodium 127
+- converted_quantity_g before/after: ingredient 6 = 200, ingredient 3 = 85, ingredient 7 = 50, ingredient 9 = 10, ingredient 8 = 14
+
+The compared snapshot included all 23 canonical ingredient nutrition/unit/source fields and all 33 active recipe calculation results/errors.

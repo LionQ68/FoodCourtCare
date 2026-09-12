@@ -3,12 +3,13 @@
 namespace Database\Factories;
 
 use App\Models\Role;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\User>
+ * @extends Factory<User>
  */
 class UserFactory extends Factory
 {
@@ -29,7 +30,7 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
-            'phone' => '08' . fake()->numerify('########'),
+            'phone' => '08'.fake()->numerify('########'),
             'avatar' => fake()->optional(0.35)->imageUrl(256, 256, 'people', true),
             'is_active' => fake()->boolean(95),
             'password' => static::$password ??= Hash::make('password'),

@@ -17,11 +17,14 @@ class NotificationRecommendationSeeder extends Seeder
         $menus = Menu::query()->with('nutrition')->get();
 
         foreach ($members as $member) {
-            foreach ($menus->random(5) as $menu) {
+            $selectedMenus = $menus->isNotEmpty()
+                ? $menus->random(min($menus->count(), 3))
+                : collect();
+            foreach ($selectedMenus as $menu) {
                 Recommendation::query()->updateOrCreate(
                     [
                         'user_id' => $member->id,
-                        'menu_id' => $menu->id,
+                        'vendor_menu_id' => $menu->id,
                     ],
                     [
                         'reason' => fake()->randomElement([

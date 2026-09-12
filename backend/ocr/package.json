@@ -1,0 +1,14 @@
+{
+  "name": "foodcourtcare-private-slip-ocr",
+  "private": true,
+  "type": "module",
+  "description": "Local OCR only; never verifies bank settlement",
+  "scripts": {
+    "check": "node recognize.mjs --check"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/tha": "^1.0.0",
+    "tesseract.js": "^7.0.0"
+  }
+}

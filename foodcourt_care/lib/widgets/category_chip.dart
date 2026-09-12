@@ -28,7 +28,7 @@ class CategoryChip extends StatelessWidget {
           border: isSelected
               ? null
               : Border.all(
-                  color: Colors.black.withOpacity(0.03),
+                  color: Colors.black.withValues(alpha: 0.03),
                   width: 1,
                 ),
         ),

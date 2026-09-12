@@ -28,6 +28,26 @@ return [
         'key' => env('RESEND_KEY'),
     ],
 
+    'easyslip' => [
+        'api_key' => env('EASYSLIP_API_KEY'),
+        'verify_url' => env('EASYSLIP_VERIFY_URL', 'https://api.easyslip.com/v2/verify/bank'),
+        'timeout' => env('EASYSLIP_TIMEOUT', 20),
+    ],
+
+    'slip_verification' => [
+        'driver' => 'easyslip',
+        'mode' => env('PAYMENT_VERIFICATION_MODE', 'bank_api'),
+        'node_binary' => env('OCR_NODE_BINARY', 'node'),
+        'ocr_timeout' => 60,
+    ],
+
+    'transfer' => [
+        'account_name' => env('TRANSFER_ACCOUNT_NAME', ''),
+        'account_number' => env('TRANSFER_ACCOUNT_NUMBER', ''),
+        'bank_code' => env('TRANSFER_BANK_CODE', ''),
+        'qr_path' => env('TRANSFER_QR_PATH', 'public/payment-qr/default_vendor_payment_qr.jpg'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

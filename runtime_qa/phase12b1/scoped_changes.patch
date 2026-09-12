@@ -1,0 +1,2152 @@
+diff --git before/backend/app/Http/Requests/IngredientStoreRequest.php after/backend/app/Http/Requests/IngredientStoreRequest.php
+index 8970f2e..5572b6d 100644
+--- before/backend/app/Http/Requests/IngredientStoreRequest.php
++++ after/backend/app/Http/Requests/IngredientStoreRequest.php
+@@ -15,6 +15,7 @@ class IngredientStoreRequest extends FormRequest
+     {
+         return [
+             'name' => 'required|string|max:150',
++            'name_th' => 'nullable|string|max:150',
+             'category_id' => 'required|integer|exists:ingredient_categories,id',
+             'base_unit' => 'required|string|max:50',
+             'display_unit' => 'required|string|max:50',
+diff --git before/backend/app/Http/Requests/IngredientUpdateRequest.php after/backend/app/Http/Requests/IngredientUpdateRequest.php
+index ef7d783..2bfe3b4 100644
+--- before/backend/app/Http/Requests/IngredientUpdateRequest.php
++++ after/backend/app/Http/Requests/IngredientUpdateRequest.php
+@@ -15,6 +15,7 @@ class IngredientUpdateRequest extends FormRequest
+     {
+         return [
+             'name' => 'sometimes|required|string|max:150',
++            'name_th' => 'sometimes|nullable|string|max:150',
+             'category_id' => 'sometimes|required|integer|exists:ingredient_categories,id',
+             'base_unit' => 'sometimes|required|string|max:50',
+             'display_unit' => 'sometimes|required|string|max:50',
+diff --git before/backend/app/Http/Resources/IngredientResource.php after/backend/app/Http/Resources/IngredientResource.php
+index 3d08bc9..c4b3ae6 100644
+--- before/backend/app/Http/Resources/IngredientResource.php
++++ after/backend/app/Http/Resources/IngredientResource.php
+@@ -2,6 +2,7 @@
+ 
+ namespace App\Http\Resources;
+ 
++use App\Support\ImagePathNormalizer;
+ use Illuminate\Http\Request;
+ use Illuminate\Http\Resources\Json\JsonResource;
+ 
+@@ -15,8 +16,13 @@ class IngredientResource extends JsonResource
+             'category_id' => $this->category_id,
+             'category' => $this->category?->name ?? 'อื่นๆ',
+             'name' => $this->name,
++            'name_th' => $this->name_th,
++            'display_name' => $this->display_name,
+             'image' => $this->image,
+-            'image_url' => $this->image ? asset('storage/'.$this->image) : null,
++            'image_url' => ImagePathNormalizer::normalize(
++                $this->image,
++                $request->getSchemeAndHttpHost()
++            ),
+             'base_unit' => $this->base_unit,
+             'display_unit' => $this->display_unit,
+             'weight_per_unit' => (float) $this->weight_per_unit,
+diff --git before/backend/app/Http/Resources/MenuResource.php after/backend/app/Http/Resources/MenuResource.php
+index e527254..6827803 100644
+--- before/backend/app/Http/Resources/MenuResource.php
++++ after/backend/app/Http/Resources/MenuResource.php
+@@ -2,12 +2,17 @@
+ 
+ namespace App\Http\Resources;
+ 
++use App\Support\ImagePathNormalizer;
+ use Illuminate\Http\Resources\Json\JsonResource;
+ 
+ class MenuResource extends JsonResource
+ {
+     public function toArray($request): array
+     {
++        $rawImage = $this->image ?? $this->food?->default_image;
++        $imageUrl = ImagePathNormalizer::normalize($rawImage, $request->getSchemeAndHttpHost())
++            ?? 'assets/images/pad_thai.jpg';
++
+         return [
+             'id' => $this->id,
+             'food_id' => $this->food_id,
+@@ -15,13 +20,9 @@ class MenuResource extends JsonResource
+             'name' => $this->food?->name ?? '',
+             'description' => $this->food?->description ?? '',
+             'price' => $this->price,
+-            'image' => $this->image ?? $this->food?->default_image,
+-            'image_url' => ($this->image && ! str_starts_with($this->image, 'http') && ! str_starts_with($this->image, 'assets/'))
+-                ? asset('storage/'.$this->image)
+-                : ($this->image ?? $this->food?->default_image ?? 'assets/images/pad_thai.jpg'),
+-            'thumbnail' => ($this->image && ! str_starts_with($this->image, 'http') && ! str_starts_with($this->image, 'assets/'))
+-                ? asset('storage/'.$this->image)
+-                : ($this->image ?? $this->food?->default_image ?? 'assets/images/pad_thai.jpg'),
++            'image' => $rawImage,
++            'image_url' => $imageUrl,
++            'thumbnail' => $imageUrl,
+             'cook_time' => $this->cook_time_minutes,
+             'calories' => $this->food?->nutrition?->calories ?? 0,
+             'protein' => $this->food?->nutrition?->protein ?? 0,
+diff --git before/backend/app/Models/Ingredient.php after/backend/app/Models/Ingredient.php
+index 613c7a8..a7b9f21 100644
+--- before/backend/app/Models/Ingredient.php
++++ after/backend/app/Models/Ingredient.php
+@@ -16,6 +16,7 @@ class Ingredient extends Model
+         'vendor_id',
+         'category_id',
+         'name',
++        'name_th',
+         'image',
+         'base_unit',
+         'display_unit',
+@@ -77,6 +78,13 @@ class Ingredient extends Model
+         return Str::slug($this->name);
+     }
+ 
++    public function getDisplayNameAttribute(): string
++    {
++        $thaiName = trim((string) $this->name_th);
++
++        return $thaiName !== '' ? $thaiName : $this->name;
++    }
++
+     public function getUnitAttribute()
+     {
+         return $this->base_unit;
+diff --git before/backend/app/Repositories/Eloquent/IngredientRepository.php after/backend/app/Repositories/Eloquent/IngredientRepository.php
+index d8b44ee..b6848c5 100644
+--- before/backend/app/Repositories/Eloquent/IngredientRepository.php
++++ after/backend/app/Repositories/Eloquent/IngredientRepository.php
+@@ -66,18 +66,25 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
+ 
+     public function lookupGlobalByNameOrAlias(string $name): ?Ingredient
+     {
++        $normalizedName = mb_strtolower(trim($name), 'UTF-8');
+         $baseQuery = fn () => $this->model->newQuery()
+             ->with(['category', 'aliases'])
+             ->whereNull('vendor_id')
+             ->where('is_active', true);
+ 
+-        $nameMatch = $baseQuery()->where('name', $name)->orderBy('id')->first();
++        $nameMatch = $baseQuery()
++            ->where(function ($query) use ($normalizedName) {
++                $query->whereRaw('LOWER(name) = ?', [$normalizedName])
++                    ->orWhereRaw('LOWER(name_th) = ?', [$normalizedName]);
++            })
++            ->orderBy('id')
++            ->first();
+         if ($nameMatch) {
+             return $nameMatch;
+         }
+ 
+         return $baseQuery()
+-            ->whereHas('aliases', fn ($query) => $query->where('alias', $name))
++            ->whereHas('aliases', fn ($query) => $query->whereRaw('LOWER(alias) = ?', [$normalizedName]))
+             ->orderBy('id')
+             ->first();
+     }
+@@ -86,9 +93,10 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
+     {
+         // Search name, supplier, barcode, or alias
+         if (! empty($filters['search'])) {
+-            $search = $filters['search'];
++            $search = trim($filters['search']);
+             $query->where(function ($q) use ($search) {
+                 $q->where('name', 'like', "%{$search}%")
++                    ->orWhere('name_th', 'like', "%{$search}%")
+                     ->orWhere('supplier', 'like', "%{$search}%")
+                     ->orWhere('barcode', 'like', "%{$search}%")
+                     ->orWhereHas('aliases', function ($aq) use ($search) {
+diff --git before/backend/app/Services/IngredientService.php after/backend/app/Services/IngredientService.php
+index 1596863..c206083 100644
+--- before/backend/app/Services/IngredientService.php
++++ after/backend/app/Services/IngredientService.php
+@@ -69,6 +69,7 @@ class IngredientService
+ 
+     public function search(string $query, ?int $vendorId = null)
+     {
++        $query = trim($query);
+         $q = Ingredient::query()
+             ->with(['category', 'aliases'])
+             ->where('is_active', true)
+@@ -82,6 +83,7 @@ class IngredientService
+         if (! empty($query)) {
+             $q->where(function ($sub) use ($query) {
+                 $sub->where('name', 'like', '%'.$query.'%')
++                    ->orWhere('name_th', 'like', '%'.$query.'%')
+                     ->orWhere('barcode', 'like', '%'.$query.'%')
+                     ->orWhereHas('aliases', function ($aq) use ($query) {
+                         $aq->where('alias', 'like', '%'.$query.'%');
+diff --git before/backend/app/Services/NutritionCalculator.php after/backend/app/Services/NutritionCalculator.php
+index 3462a01..fc2f212 100644
+--- before/backend/app/Services/NutritionCalculator.php
++++ after/backend/app/Services/NutritionCalculator.php
+@@ -125,6 +125,8 @@ class NutritionCalculator
+             $contributions[] = [
+                 'ingredient_id' => $ingredient->id,
+                 'name' => $ingredient->name,
++                'name_th' => $ingredient->name_th,
++                'display_name' => $ingredient->display_name,
+                 'input_quantity' => $quantity,
+                 'input_unit' => $unit,
+                 'converted_quantity_g' => round($convertedGrams, 4),
+diff --git before/after/backend/app/Support/ImagePathNormalizer.php after/backend/app/Support/ImagePathNormalizer.php
+new file mode 100644
+index 0000000..9d174d5
+--- /dev/null
++++ after/backend/app/Support/ImagePathNormalizer.php
+@@ -0,0 +1,62 @@
++<?php
++
++namespace App\Support;
++
++final class ImagePathNormalizer
++{
++    public static function normalize(?string $path, string $applicationUrl): ?string
++    {
++        if ($path === null) {
++            return null;
++        }
++
++        $normalized = trim(str_replace('\\', '/', $path));
++        if ($normalized === '') {
++            return null;
++        }
++
++        if (preg_match('#^https?://#i', $normalized) === 1) {
++            return $normalized;
++        }
++
++        $normalized = ltrim($normalized, '/');
++
++        if (str_starts_with($normalized, 'storage/')) {
++            return rtrim($applicationUrl, '/').'/storage/'.ltrim(substr($normalized, 8), '/');
++        }
++
++        if (str_starts_with($normalized, 'menus/') || str_starts_with($normalized, 'ingredients/')) {
++            return rtrim($applicationUrl, '/').'/storage/'.$normalized;
++        }
++
++        $segments = array_values(array_filter(explode('/', $normalized), static fn (string $segment): bool => $segment !== ''));
++        if ($segments !== [] && strtolower($segments[0]) === 'assets') {
++            $prefixLength = 0;
++            $hasImagesSegment = false;
++            foreach ($segments as $segment) {
++                $lower = strtolower($segment);
++                if ($lower !== 'assets' && $lower !== 'images') {
++                    break;
++                }
++                $hasImagesSegment = $hasImagesSegment || $lower === 'images';
++                $prefixLength++;
++            }
++
++            if ($hasImagesSegment && $prefixLength < count($segments)) {
++                return 'assets/images/'.implode('/', array_slice($segments, $prefixLength));
++            }
++
++            return implode('/', $segments);
++        }
++
++        if ($segments !== [] && strtolower($segments[0]) === 'images' && count($segments) > 1) {
++            return 'assets/images/'.implode('/', array_slice($segments, 1));
++        }
++
++        if (count($segments) === 1) {
++            return 'assets/images/'.$segments[0];
++        }
++
++        return $normalized;
++    }
++}
+diff --git before/after/backend/database/migrations/2026_08_06_000100_add_name_th_to_ingredients_table.php after/backend/database/migrations/2026_08_06_000100_add_name_th_to_ingredients_table.php
+new file mode 100644
+index 0000000..ecb57ae
+--- /dev/null
++++ after/backend/database/migrations/2026_08_06_000100_add_name_th_to_ingredients_table.php
+@@ -0,0 +1,74 @@
++<?php
++
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Database\Schema\Blueprint;
++use Illuminate\Support\Facades\DB;
++use Illuminate\Support\Facades\Schema;
++
++return new class extends Migration
++{
++    public function up(): void
++    {
++        Schema::table('ingredients', function (Blueprint $table) {
++            $table->string('name_th', 150)->nullable()->after('name')->index();
++        });
++
++        $thaiNames = [
++            'Chicken Breast' => 'อกไก่',
++            'Chicken Thigh' => 'สะโพกไก่',
++            'Minced Pork' => 'หมูสับ',
++            'Pork Belly' => 'หมูสามชั้น',
++            'Rice' => 'ข้าวสวย',
++            'Jasmine Rice' => 'ข้าวหอมมะลิ',
++            'Egg' => 'ไข่ไก่',
++            'Cooking Oil' => 'น้ำมันพืช',
++            'Garlic' => 'กระเทียม',
++            'Soy Sauce' => 'ซีอิ๊วขาว',
++            'Fish Sauce' => 'น้ำปลา',
++            'Oyster Sauce' => 'ซอสหอยนางรม',
++            'Onion' => 'หอมหัวใหญ่',
++            'Sugar' => 'น้ำตาล',
++            'Salt' => 'เกลือ',
++            'Pepper' => 'พริกไทย',
++            'Milk' => 'นมสด',
++            'Butter' => 'เนย',
++            'Shrimp' => 'กุ้ง',
++            'Broccoli' => 'บรอกโคลี',
++            'Carrot' => 'แครอท',
++            'Cabbage' => 'กะหล่ำปลี',
++            'Basil' => 'ใบกะเพรา',
++        ];
++
++        DB::table('ingredients')
++            ->select(['id', 'name', 'name_th'])
++            ->whereNull('vendor_id')
++            ->whereIn('name', array_keys($thaiNames))
++            ->orderBy('id')
++            ->get()
++            ->each(function (object $ingredient) use ($thaiNames): void {
++                if (! array_key_exists($ingredient->name, $thaiNames)) {
++                    return;
++                }
++
++                if ($ingredient->name_th !== null && trim((string) $ingredient->name_th) !== '') {
++                    return;
++                }
++
++                DB::table('ingredients')
++                    ->where('id', $ingredient->id)
++                    ->whereNull('vendor_id')
++                    ->where(function ($query) {
++                        $query->whereNull('name_th')->orWhere('name_th', '');
++                    })
++                    ->update(['name_th' => $thaiNames[$ingredient->name]]);
++            });
++    }
++
++    public function down(): void
++    {
++        Schema::table('ingredients', function (Blueprint $table) {
++            $table->dropIndex(['name_th']);
++            $table->dropColumn('name_th');
++        });
++    }
++};
+diff --git before/backend/database/seeders/IngredientAndRecipeSeeder.php after/backend/database/seeders/IngredientAndRecipeSeeder.php
+index 3f3a560..5ff17ea 100644
+--- before/backend/database/seeders/IngredientAndRecipeSeeder.php
++++ after/backend/database/seeders/IngredientAndRecipeSeeder.php
+@@ -2,10 +2,10 @@
+ 
+ namespace Database\Seeders;
+ 
+-use App\Models\IngredientCategory;
++use App\Models\Food;
+ use App\Models\Ingredient;
+ use App\Models\IngredientAlias;
+-use App\Models\Food;
++use App\Models\IngredientCategory;
+ use App\Models\Recipe;
+ use Illuminate\Database\Seeder;
+ use Illuminate\Support\Facades\DB;
+@@ -516,12 +516,39 @@ class IngredientAndRecipeSeeder extends Seeder
+             ],
+         ];
+ 
++        $thaiNames = [
++            'Chicken Breast' => 'อกไก่',
++            'Chicken Thigh' => 'สะโพกไก่',
++            'Minced Pork' => 'หมูสับ',
++            'Pork Belly' => 'หมูสามชั้น',
++            'Rice' => 'ข้าวสวย',
++            'Jasmine Rice' => 'ข้าวหอมมะลิ',
++            'Egg' => 'ไข่ไก่',
++            'Cooking Oil' => 'น้ำมันพืช',
++            'Garlic' => 'กระเทียม',
++            'Soy Sauce' => 'ซีอิ๊วขาว',
++            'Fish Sauce' => 'น้ำปลา',
++            'Oyster Sauce' => 'ซอสหอยนางรม',
++            'Onion' => 'หอมหัวใหญ่',
++            'Sugar' => 'น้ำตาล',
++            'Salt' => 'เกลือ',
++            'Pepper' => 'พริกไทย',
++            'Milk' => 'นมสด',
++            'Butter' => 'เนย',
++            'Shrimp' => 'กุ้ง',
++            'Broccoli' => 'บรอกโคลี',
++            'Carrot' => 'แครอท',
++            'Cabbage' => 'กะหล่ำปลี',
++            'Basil' => 'ใบกะเพรา',
++        ];
++
+         $seededIngredients = [];
+         foreach ($ingredientsData as $item) {
+             $created = Ingredient::create([
+                 'vendor_id' => null, // Global
+                 'category_id' => $catIds[$item['category_name']],
+                 'name' => $item['name'],
++                'name_th' => $thaiNames[$item['name']],
+                 'image' => null,
+                 'base_unit' => $item['base_unit'],
+                 'display_unit' => $item['display_unit'],
+diff --git before/backend/tests/Feature/IngredientMasterTest.php after/backend/tests/Feature/IngredientMasterTest.php
+index cf240eb..75d5a56 100644
+--- before/backend/tests/Feature/IngredientMasterTest.php
++++ after/backend/tests/Feature/IngredientMasterTest.php
+@@ -8,6 +8,7 @@ use App\Models\IngredientCategory;
+ use App\Models\Role;
+ use App\Models\User;
+ use App\Models\Vendor;
++use Database\Seeders\IngredientAndRecipeSeeder;
+ use Illuminate\Foundation\Testing\RefreshDatabase;
+ use Tests\TestCase;
+ 
+@@ -51,6 +52,7 @@ class IngredientMasterTest extends TestCase
+             'vendor_id' => null,
+             'category_id' => $this->meatCategory->id,
+             'name' => 'Global Chicken',
++            'name_th' => 'ไก่ส่วนกลาง',
+             'base_unit' => 'g',
+             'display_unit' => 'piece',
+             'weight_per_unit' => 120.0,
+@@ -104,7 +106,7 @@ class IngredientMasterTest extends TestCase
+             ->assertJsonStructure([
+                 'data' => [
+                     '*' => [
+-                        'id', 'vendor_id', 'category_id', 'category', 'name', 'base_unit', 'display_unit',
++                        'id', 'vendor_id', 'category_id', 'category', 'name', 'name_th', 'display_name', 'base_unit', 'display_unit',
+                         'weight_per_unit', 'calories_100g', 'protein_100g', 'nutrition_source', 'cost_per_unit',
+                         'supplier', 'barcode', 'notes', 'is_active', 'image_url', 'aliases',
+                     ],
+@@ -144,6 +146,51 @@ class IngredientMasterTest extends TestCase
+             ->assertJsonPath('data.nutrition_source', 'USDA');
+     }
+ 
++    public function test_resource_derives_display_name_without_changing_canonical_name(): void
++    {
++        $response = $this->actingAs($this->vendorUser)
++            ->getJson('/api/vendor/ingredients/lookup?name=%20global%20chicken%20');
++
++        $response->assertOk()
++            ->assertJsonPath('data.name', 'Global Chicken')
++            ->assertJsonPath('data.name_th', 'ไก่ส่วนกลาง')
++            ->assertJsonPath('data.display_name', 'ไก่ส่วนกลาง');
++
++        Ingredient::where('name', 'Global Chicken')->update(['name_th' => '']);
++
++        $this->actingAs($this->vendorUser)
++            ->getJson('/api/vendor/ingredients/lookup?name=GLOBAL%20CHICKEN')
++            ->assertOk()
++            ->assertJsonPath('data.name', 'Global Chicken')
++            ->assertJsonPath('data.display_name', 'Global Chicken');
++    }
++
++    public function test_thai_english_and_alias_lookup_resolve_to_the_same_id(): void
++    {
++        $ingredient = Ingredient::where('name', 'Global Chicken')->firstOrFail();
++        $ingredient->aliases()->create(['alias' => 'เนื้อไก่ส่วนกลาง']);
++
++        foreach (['Global Chicken', ' global chicken ', 'ไก่ส่วนกลาง', 'เนื้อไก่ส่วนกลาง'] as $name) {
++            $this->actingAs($this->vendorUser)
++                ->getJson('/api/vendor/ingredients/lookup?name='.urlencode($name))
++                ->assertOk()
++                ->assertJsonPath('data.id', $ingredient->id)
++                ->assertJsonPath('data.name', 'Global Chicken');
++        }
++    }
++
++    public function test_multi_result_search_matches_thai_and_english_names(): void
++    {
++        foreach (['ไก่ส่วนกลาง', 'global chicken'] as $query) {
++            $this->actingAs($this->vendorUser)
++                ->getJson('/api/vendor/ingredients/search?q='.urlencode($query))
++                ->assertOk()
++                ->assertJsonCount(1, 'data')
++                ->assertJsonPath('data.0.name', 'Global Chicken')
++                ->assertJsonPath('data.0.display_name', 'ไก่ส่วนกลาง');
++        }
++    }
++
+     public function test_vendor_can_lookup_global_ingredients_by_alias(): void
+     {
+         $response = $this->actingAs($this->vendorUser)
+@@ -180,6 +227,7 @@ class IngredientMasterTest extends TestCase
+     {
+         $payload = [
+             'name' => 'Custom Mushroom',
++            'name_th' => 'เห็ดกำหนดเอง',
+             'category_id' => $this->vegCategory->id,
+             'base_unit' => 'g',
+             'display_unit' => 'pack',
+@@ -204,6 +252,8 @@ class IngredientMasterTest extends TestCase
+ 
+         $response->assertStatus(201)
+             ->assertJsonPath('data.name', 'Custom Mushroom')
++            ->assertJsonPath('data.name_th', 'เห็ดกำหนดเอง')
++            ->assertJsonPath('data.display_name', 'เห็ดกำหนดเอง')
+             ->assertJsonPath('data.vendor_id', $this->vendor->id)
+             ->assertJsonPath('data.display_unit', 'pack')
+             ->assertJsonPath('data.nutrition_source', 'Manual')
+@@ -361,4 +411,34 @@ class IngredientMasterTest extends TestCase
+             'vendor_id' => null,
+         ]);
+     }
++
++    public function test_localized_ingredient_seeder_is_deterministic_and_does_not_duplicate_rows(): void
++    {
++        $this->seed(IngredientAndRecipeSeeder::class);
++        $first = Ingredient::query()
++            ->whereNull('vendor_id')
++            ->orderBy('id')
++            ->get([
++                'id', 'name', 'name_th', 'base_unit', 'display_unit',
++                'calories_100g', 'protein_100g', 'carbs_100g',
++                'fat_100g', 'sugar_100g', 'sodium_100g', 'nutrition_source',
++            ])
++            ->toArray();
++
++        $this->seed(IngredientAndRecipeSeeder::class);
++        $second = Ingredient::query()
++            ->whereNull('vendor_id')
++            ->orderBy('id')
++            ->get([
++                'id', 'name', 'name_th', 'base_unit', 'display_unit',
++                'calories_100g', 'protein_100g', 'carbs_100g',
++                'fat_100g', 'sugar_100g', 'sodium_100g', 'nutrition_source',
++            ])
++            ->toArray();
++
++        $this->assertCount(23, $first);
++        $this->assertSame($first, $second);
++        $this->assertSame(23, Ingredient::whereNull('vendor_id')->distinct()->count('name'));
++        $this->assertSame('อกไก่', Ingredient::where('name', 'Chicken Breast')->value('name_th'));
++    }
+ }
+diff --git before/backend/tests/Feature/Phase12BRecipeBuilderTest.php after/backend/tests/Feature/Phase12BRecipeBuilderTest.php
+index 0f3de46..cbba013 100644
+--- before/backend/tests/Feature/Phase12BRecipeBuilderTest.php
++++ after/backend/tests/Feature/Phase12BRecipeBuilderTest.php
+@@ -12,6 +12,7 @@ use App\Models\Role;
+ use App\Models\User;
+ use App\Models\Vendor;
+ use App\Models\VendorMenu;
++use App\Services\NutritionCalculator;
+ use App\Services\OrderService;
+ use Illuminate\Foundation\Testing\RefreshDatabase;
+ use Tests\TestCase;
+@@ -95,6 +96,29 @@ class Phase12BRecipeBuilderTest extends TestCase
+             ->assertJsonPath('data.nutrition.calories', 159);
+     }
+ 
++    public function test_localized_names_do_not_change_nutrition_or_converted_values(): void
++    {
++        $rows = [
++            ['ingredient_id' => $this->egg->id, 'quantity' => 1, 'unit' => 'egg'],
++            ['ingredient_id' => $this->oil->id, 'quantity' => 10, 'unit' => 'ml'],
++        ];
++        $calculator = app(NutritionCalculator::class);
++        $before = $calculator->calculate($rows);
++
++        $this->egg->update(['name_th' => 'ไข่ไก่']);
++        $this->oil->update(['name_th' => 'น้ำมันพืช']);
++
++        $after = $calculator->calculate($rows);
++
++        $this->assertSame($before['nutrition'], $after['nutrition']);
++        $this->assertSame(
++            array_column($before['ingredient_contributions'], 'converted_quantity_g', 'ingredient_id'),
++            array_column($after['ingredient_contributions'], 'converted_quantity_g', 'ingredient_id')
++        );
++        $this->assertSame('Egg', $after['ingredient_contributions'][0]['name']);
++        $this->assertSame('ไข่ไก่', $after['ingredient_contributions'][0]['display_name']);
++    }
++
+     public function test_volume_conversion_requires_density_but_direct_grams_do_not(): void
+     {
+         $this->oil->update(['density_g_per_ml' => null]);
+diff --git before/backend/tests/Feature/VendorMenuImageTest.php after/backend/tests/Feature/VendorMenuImageTest.php
+index 3fad500..bc4bf74 100644
+--- before/backend/tests/Feature/VendorMenuImageTest.php
++++ after/backend/tests/Feature/VendorMenuImageTest.php
+@@ -87,6 +87,10 @@ class VendorMenuImageTest extends TestCase
+         $response->assertStatus(201)
+             ->assertJsonPath('data.name', 'Pad Thai');
+ 
++        $this->assertStringStartsWith('menus/', $response->json('data.image'));
++        $this->assertStringStartsWith('http://localhost/storage/menus/', $response->json('data.image_url'));
++        $this->assertSame($response->json('data.image_url'), $response->json('data.thumbnail'));
++
+         $menu = Menu::first();
+         $this->assertNotNull($menu->image);
+         Storage::disk('public')->assertExists($menu->image);
+diff --git before/after/backend/tests/Unit/ImagePathNormalizerTest.php after/backend/tests/Unit/ImagePathNormalizerTest.php
+new file mode 100644
+index 0000000..259602f
+--- /dev/null
++++ after/backend/tests/Unit/ImagePathNormalizerTest.php
+@@ -0,0 +1,43 @@
++<?php
++
++namespace Tests\Unit;
++
++use App\Support\ImagePathNormalizer;
++use PHPUnit\Framework\Attributes\DataProvider;
++use PHPUnit\Framework\TestCase;
++
++class ImagePathNormalizerTest extends TestCase
++{
++    #[DataProvider('pathProvider')]
++    public function test_paths_are_normalized_once(?string $input, ?string $expected): void
++    {
++        $normalized = ImagePathNormalizer::normalize($input, 'http://localhost');
++
++        $this->assertSame($expected, $normalized);
++        $this->assertSame(
++            $expected,
++            ImagePathNormalizer::normalize($normalized, 'http://localhost')
++        );
++    }
++
++    public static function pathProvider(): array
++    {
++        return [
++            'valid asset' => ['assets/images/menu.jpg', 'assets/images/menu.jpg'],
++            'duplicated asset prefix' => ['assets/assets/images/menu.jpg', 'assets/images/menu.jpg'],
++            'web runtime duplicated asset prefix' => [
++                'assets/assets/images/assets/images/menu.jpg',
++                'assets/images/menu.jpg',
++            ],
++            'remote http' => ['http://localhost/storage/menus/menu.jpg', 'http://localhost/storage/menus/menu.jpg'],
++            'remote https' => ['https://example.com/storage/menus/menu.jpg', 'https://example.com/storage/menus/menu.jpg'],
++            'storage path' => ['storage/menus/menu.jpg', 'http://localhost/storage/menus/menu.jpg'],
++            'uploaded relative menu path' => ['menus/menu.jpg', 'http://localhost/storage/menus/menu.jpg'],
++            'uploaded relative ingredient path' => ['ingredients/item.jpg', 'http://localhost/storage/ingredients/item.jpg'],
++            'legacy bare asset' => ['menu.jpg', 'assets/images/menu.jpg'],
++            'empty' => ['', null],
++            'whitespace' => ['   ', null],
++            'null' => [null, null],
++        ];
++    }
++}
+diff --git before/after/foodcourt_care/lib/core/utils/image_path_resolver.dart after/foodcourt_care/lib/core/utils/image_path_resolver.dart
+new file mode 100644
+index 0000000..2b75887
+--- /dev/null
++++ after/foodcourt_care/lib/core/utils/image_path_resolver.dart
+@@ -0,0 +1,73 @@
++class ImagePathResolver {
++  const ImagePathResolver._();
++
++  static String? resolve(String? path, {required String apiBaseUrl}) {
++    if (path == null) return null;
++
++    var normalized = path.trim().replaceAll('\\', '/');
++    if (normalized.isEmpty) return null;
++    if (isRemote(normalized)) return normalized;
++
++    normalized = normalized.replaceFirst(RegExp(r'^/+'), '');
++
++    if (normalized.startsWith('storage/')) {
++      return '${_backendOrigin(apiBaseUrl)}/storage/${normalized.substring(8).replaceFirst(RegExp(r'^/+'), '')}';
++    }
++
++    if (normalized.startsWith('menus/') ||
++        normalized.startsWith('ingredients/')) {
++      return '${_backendOrigin(apiBaseUrl)}/storage/$normalized';
++    }
++
++    final segments = normalized
++        .split('/')
++        .where((segment) => segment.isNotEmpty)
++        .toList();
++
++    if (segments.isNotEmpty && segments.first.toLowerCase() == 'assets') {
++      var prefixLength = 0;
++      var hasImagesSegment = false;
++      for (final segment in segments) {
++        final lower = segment.toLowerCase();
++        if (lower != 'assets' && lower != 'images') break;
++        hasImagesSegment = hasImagesSegment || lower == 'images';
++        prefixLength++;
++      }
++
++      if (hasImagesSegment && prefixLength < segments.length) {
++        return 'assets/images/${segments.skip(prefixLength).join('/')}';
++      }
++      return segments.join('/');
++    }
++
++    if (segments.length > 1 && segments.first.toLowerCase() == 'images') {
++      return 'assets/images/${segments.skip(1).join('/')}';
++    }
++
++    if (segments.length == 1) {
++      return 'assets/images/${segments.first}';
++    }
++
++    return normalized;
++  }
++
++  static bool isRemote(String? path) {
++    final normalized = path?.trim().toLowerCase() ?? '';
++    return normalized.startsWith('http://') ||
++        normalized.startsWith('https://');
++  }
++
++  static bool isAsset(String? path) {
++    return path?.trim().toLowerCase().startsWith('assets/') ?? false;
++  }
++
++  static String _backendOrigin(String apiBaseUrl) {
++    final uri = Uri.parse(apiBaseUrl.trim());
++    var path = uri.path.replaceFirst(RegExp(r'/api/?$'), '');
++    if (path == '/') path = '';
++    return uri
++        .replace(path: path, query: null, fragment: null)
++        .toString()
++        .replaceFirst(RegExp(r'/$'), '');
++  }
++}
+diff --git before/foodcourt_care/lib/features/home/presentation/widgets/food_card.dart after/foodcourt_care/lib/features/home/presentation/widgets/food_card.dart
+index e781953..1a9d2e0 100644
+--- before/foodcourt_care/lib/features/home/presentation/widgets/food_card.dart
++++ after/foodcourt_care/lib/features/home/presentation/widgets/food_card.dart
+@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import 'package:go_router/go_router.dart';
+ import '../../../../theme/app_theme.dart';
++import '../../../../core/config/app_config.dart';
++import '../../../../core/utils/image_path_resolver.dart';
+ import '../../../cart/presentation/providers/cart_provider.dart';
+ import '../../../menu/domain/models/vendor_menu.dart';
+ import '../../../profile/presentation/providers/favorite_provider.dart';
+@@ -12,21 +14,26 @@ class FoodCard extends ConsumerWidget {
+   final VendorMenu item;
+   final VoidCallback onTap;
+ 
+-  const FoodCard({
+-    super.key,
+-    required this.item,
+-    required this.onTap,
+-  });
++  const FoodCard({super.key, required this.item, required this.onTap});
+ 
+   @override
+   Widget build(BuildContext context, WidgetRef ref) {
+-    final isFavorite = ref.watch(favoritesProvider).contains(item.id.toString());
+-    final hasHealthReason = item.recommendationReason != null && item.recommendationReason!.isNotEmpty;
++    final isFavorite = ref
++        .watch(favoritesProvider)
++        .contains(item.id.toString());
++    final hasHealthReason =
++        item.recommendationReason != null &&
++        item.recommendationReason!.isNotEmpty;
+ 
+     // Helper to load image
+     Widget buildImage() {
+-      final imgPath = item.imagePath;
+-      if (imgPath.startsWith('assets/')) {
++      final imgPath =
++          ImagePathResolver.resolve(
++            item.imagePath,
++            apiBaseUrl: AppConfig.apiBaseUrl,
++          ) ??
++          'assets/images/pad_thai.jpg';
++      if (ImagePathResolver.isAsset(imgPath)) {
+         return Image.asset(
+           imgPath,
+           fit: BoxFit.cover,
+@@ -91,10 +98,7 @@ class FoodCard extends ConsumerWidget {
+                     topLeft: Radius.circular(16),
+                     topRight: Radius.circular(16),
+                   ),
+-                  child: Hero(
+-                    tag: 'food_hero_${item.id}',
+-                    child: buildImage(),
+-                  ),
++                  child: Hero(tag: 'food_hero_${item.id}', child: buildImage()),
+                 ),
+                 // Favorite Heart Button
+                 Positioned(
+@@ -102,7 +106,9 @@ class FoodCard extends ConsumerWidget {
+                   right: 8,
+                   child: GestureDetector(
+                     onTap: () {
+-                      ref.read(favoritesProvider.notifier).toggleFavorite(item.id.toString());
++                      ref
++                          .read(favoritesProvider.notifier)
++                          .toggleFavorite(item.id.toString());
+                     },
+                     child: Container(
+                       padding: const EdgeInsets.all(6),
+@@ -111,8 +117,12 @@ class FoodCard extends ConsumerWidget {
+                         shape: BoxShape.circle,
+                       ),
+                       child: Icon(
+-                        isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+-                        color: isFavorite ? Colors.red : AppTheme.textMediumGray,
++                        isFavorite
++                            ? Icons.favorite_rounded
++                            : Icons.favorite_border_rounded,
++                        color: isFavorite
++                            ? Colors.red
++                            : AppTheme.textMediumGray,
+                         size: 18,
+                       ),
+                     ),
+@@ -124,7 +134,10 @@ class FoodCard extends ConsumerWidget {
+                     top: 8,
+                     left: 8,
+                     child: Container(
+-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
++                      padding: const EdgeInsets.symmetric(
++                        horizontal: 8,
++                        vertical: 4,
++                      ),
+                       decoration: BoxDecoration(
+                         color: const Color(0xFF10B981),
+                         borderRadius: BorderRadius.circular(12),
+@@ -132,7 +145,11 @@ class FoodCard extends ConsumerWidget {
+                       child: Row(
+                         mainAxisSize: MainAxisSize.min,
+                         children: const [
+-                          Icon(Icons.check_circle_rounded, color: Colors.white, size: 10),
++                          Icon(
++                            Icons.check_circle_rounded,
++                            color: Colors.white,
++                            size: 10,
++                          ),
+                           SizedBox(width: 4),
+                           Text(
+                             'แนะนำเพื่อคุณ',
+@@ -167,7 +184,11 @@ class FoodCard extends ConsumerWidget {
+                   const SizedBox(height: 2),
+                   Row(
+                     children: [
+-                      const Icon(Icons.storefront_rounded, color: AppTheme.textMediumGray, size: 12),
++                      const Icon(
++                        Icons.storefront_rounded,
++                        color: AppTheme.textMediumGray,
++                        size: 12,
++                      ),
+                       const SizedBox(width: 4),
+                       Expanded(
+                         child: Text(
+@@ -185,7 +206,11 @@ class FoodCard extends ConsumerWidget {
+                   const SizedBox(height: 4),
+                   Row(
+                     children: [
+-                      Icon(Icons.bolt_rounded, color: Colors.orange[600], size: 13),
++                      Icon(
++                        Icons.bolt_rounded,
++                        color: Colors.orange[600],
++                        size: 13,
++                      ),
+                       Text(
+                         '${item.calories.toStringAsFixed(0)} แคล',
+                         style: TextStyle(
+@@ -212,14 +237,18 @@ class FoodCard extends ConsumerWidget {
+                       GestureDetector(
+                         onTap: () async {
+                           try {
+-                            await ref.read(cartProvider.notifier).addToCart(
++                            await ref
++                                .read(cartProvider.notifier)
++                                .addToCart(
+                                   vendorMenuId: int.tryParse(item.id) ?? 0,
+                                   quantity: 1,
+                                 );
+                             if (context.mounted) {
+                               ScaffoldMessenger.of(context).showSnackBar(
+                                 SnackBar(
+-                                  content: Text('เพิ่ม ${item.name} ลงในตะกร้าแล้ว'),
++                                  content: Text(
++                                    'เพิ่ม ${item.name} ลงในตะกร้าแล้ว',
++                                  ),
+                                   backgroundColor: const Color(0xFF10B981),
+                                   duration: const Duration(seconds: 1),
+                                 ),
+@@ -229,7 +258,9 @@ class FoodCard extends ConsumerWidget {
+                             if (context.mounted) {
+                               ScaffoldMessenger.of(context).showSnackBar(
+                                 SnackBar(
+-                                  content: Text('${item.name} มีตัวเลือกเพิ่มเติม กรุณาเลือกรายละเอียด'),
++                                  content: Text(
++                                    '${item.name} มีตัวเลือกเพิ่มเติม กรุณาเลือกรายละเอียด',
++                                  ),
+                                   backgroundColor: AppTheme.primaryColor,
+                                   duration: const Duration(seconds: 2),
+                                 ),
+diff --git before/foodcourt_care/lib/features/menu/domain/models/vendor_menu.dart after/foodcourt_care/lib/features/menu/domain/models/vendor_menu.dart
+index 4ddee2a..c5e0987 100644
+--- before/foodcourt_care/lib/features/menu/domain/models/vendor_menu.dart
++++ after/foodcourt_care/lib/features/menu/domain/models/vendor_menu.dart
+@@ -1,3 +1,6 @@
++import 'package:foodcourt_care/core/config/app_config.dart';
++import 'package:foodcourt_care/core/utils/image_path_resolver.dart';
++
+ class VendorMenu {
+   final String id;
+   final String name;
+@@ -40,7 +43,8 @@ class VendorMenu {
+     String vId = '1';
+     if (json['vendor'] != null) {
+       final vJson = json['vendor'] as Map<String, dynamic>;
+-      vName = vJson['shop_name'] as String? ?? vJson['name'] as String? ?? vName;
++      vName =
++          vJson['shop_name'] as String? ?? vJson['name'] as String? ?? vName;
+       vId = vJson['id']?.toString() ?? vId;
+     } else if (json['vendor_id'] != null) {
+       vId = json['vendor_id']?.toString() ?? vId;
+@@ -48,15 +52,32 @@ class VendorMenu {
+ 
+     final nameStr = (json['name'] as String? ?? '').toLowerCase();
+     String fallbackImg = 'assets/images/pad_thai.jpg';
+-    if (nameStr.contains('ชา') || nameStr.contains('กาแฟ') || nameStr.contains('น้ำ') || nameStr.contains('สมูทตี้') || nameStr.contains('โอเลี้ยง')) {
++    if (nameStr.contains('ชา') ||
++        nameStr.contains('กาแฟ') ||
++        nameStr.contains('น้ำ') ||
++        nameStr.contains('สมูทตี้') ||
++        nameStr.contains('โอเลี้ยง')) {
+       fallbackImg = 'assets/images/iced_tea.jpg';
+-    } else if (nameStr.contains('ทอด') || nameStr.contains('ไก่') || nameStr.contains('กรอบ') || nameStr.contains('กล้วย')) {
++    } else if (nameStr.contains('ทอด') ||
++        nameStr.contains('ไก่') ||
++        nameStr.contains('กรอบ') ||
++        nameStr.contains('กล้วย')) {
+       fallbackImg = 'assets/images/fried_chicken.jpg';
+     }
+ 
+-    final cookTimeVal = json['cook_time'] as int? ?? json['cook_time_minutes'] as int? ?? 10;
++    final cookTimeVal =
++        json['cook_time'] as int? ?? json['cook_time_minutes'] as int? ?? 10;
+     final bool isRushItem = json['is_rush'] == true || cookTimeVal <= 10;
+ 
++    final imageUrl = json['image_url']?.toString().trim() ?? '';
++    final rawImage = json['image']?.toString().trim() ?? '';
++    final resolvedImage = ImagePathResolver.resolve(
++      imageUrl.isNotEmpty
++          ? imageUrl
++          : (rawImage.isNotEmpty ? rawImage : fallbackImg),
++      apiBaseUrl: AppConfig.apiBaseUrl,
++    );
++
+     double cal = 350.0;
+     if (json['calories'] != null) {
+       cal = double.tryParse(json['calories'].toString()) ?? cal;
+@@ -81,9 +102,7 @@ class VendorMenu {
+       id: json['id']?.toString() ?? '',
+       name: json['name'] as String? ?? '',
+       description: json['description'] as String? ?? '',
+-      imagePath: json['image'] != null && json['image'].toString().isNotEmpty
+-          ? json['image'].toString()
+-          : fallbackImg,
++      imagePath: resolvedImage ?? fallbackImg,
+       cookingTime: '$cookTimeVal นาที',
+       price: double.tryParse(json['price']?.toString() ?? '') ?? 0.0,
+       rating: double.tryParse(json['rating']?.toString() ?? '') ?? 4.5,
+@@ -91,7 +110,8 @@ class VendorMenu {
+       vendorId: vId,
+       vendorName: vName,
+       calories: cal,
+-      isRecommended: json['is_recommended'] == 1 || json['is_recommended'] == true,
++      isRecommended:
++          json['is_recommended'] == 1 || json['is_recommended'] == true,
+       isRush: isRushItem,
+       recommendationReason: json['reason'] as String?,
+       tasteTags: tastesList,
+diff --git before/foodcourt_care/lib/features/vendor/domain/models/ingredient_model.dart after/foodcourt_care/lib/features/vendor/domain/models/ingredient_model.dart
+index e5b10c0..09c86f9 100644
+--- before/foodcourt_care/lib/features/vendor/domain/models/ingredient_model.dart
++++ after/foodcourt_care/lib/features/vendor/domain/models/ingredient_model.dart
+@@ -4,6 +4,7 @@ class IngredientModel {
+   final int categoryId;
+   final String categoryName;
+   final String name;
++  final String? nameTh;
+   final String? image;
+   final String? imageUrl;
+   final String baseUnit;
+@@ -30,6 +31,7 @@ class IngredientModel {
+     required this.categoryId,
+     required this.categoryName,
+     required this.name,
++    this.nameTh,
+     this.image,
+     this.imageUrl,
+     required this.baseUnit,
+@@ -53,6 +55,11 @@ class IngredientModel {
+ 
+   bool get isGlobal => vendorId == null;
+ 
++  String get displayName {
++    final thaiName = nameTh?.trim() ?? '';
++    return thaiName.isNotEmpty ? thaiName : name;
++  }
++
+   factory IngredientModel.fromJson(Map<String, dynamic> json) {
+     var rawAliases = json['aliases'];
+     List<String> parsedAliases = [];
+@@ -66,6 +73,7 @@ class IngredientModel {
+       categoryId: json['category_id'] ?? 0,
+       categoryName: json['category'] ?? 'อื่นๆ',
+       name: json['name'] ?? '',
++      nameTh: json['name_th'],
+       image: json['image'],
+       imageUrl: json['image_url'],
+       baseUnit: json['base_unit'] ?? 'g',
+@@ -105,6 +113,7 @@ class IngredientModel {
+       'category_id': categoryId,
+       'category': categoryName,
+       'name': name,
++      'name_th': nameTh,
+       'image': image,
+       'image_url': imageUrl,
+       'base_unit': baseUnit,
+diff --git before/foodcourt_care/lib/features/vendor/infrastructure/repositories/vendor_admin_repository_impl.dart after/foodcourt_care/lib/features/vendor/infrastructure/repositories/vendor_admin_repository_impl.dart
+index f2173ae..2d44c77 100644
+--- before/foodcourt_care/lib/features/vendor/infrastructure/repositories/vendor_admin_repository_impl.dart
++++ after/foodcourt_care/lib/features/vendor/infrastructure/repositories/vendor_admin_repository_impl.dart
+@@ -100,7 +100,12 @@ class VendorAdminRepositoryImpl implements VendorAdminRepository {
+       dynamic requestData = data;
+       final hasFile = data.values.any((v) => v is MultipartFile);
+       if (hasFile) {
+-        requestData = FormData.fromMap(data);
++        requestData = FormData.fromMap({
++          for (final entry in data.entries)
++            entry.key: entry.value is bool
++                ? (entry.value == true ? 1 : 0)
++                : entry.value,
++        });
+       }
+ 
+       final response = await _apiClient.dio.post(
+@@ -123,8 +128,13 @@ class VendorAdminRepositoryImpl implements VendorAdminRepository {
+       final hasFile = data.values.any((v) => v is MultipartFile);
+       if (hasFile) {
+         // Spoof PUT method because PHP's multipart/form-data doesn't support PUT
+-        data['_method'] = 'PUT';
+-        requestData = FormData.fromMap(data);
++        requestData = FormData.fromMap({
++          for (final entry in data.entries)
++            entry.key: entry.value is bool
++                ? (entry.value == true ? 1 : 0)
++                : entry.value,
++          '_method': 'PUT',
++        });
+       }
+ 
+       final response = hasFile
+diff --git before/after/foodcourt_care/lib/features/vendor/presentation/utils/ingredient_presentation.dart after/foodcourt_care/lib/features/vendor/presentation/utils/ingredient_presentation.dart
+new file mode 100644
+index 0000000..0c86f48
+--- /dev/null
++++ after/foodcourt_care/lib/features/vendor/presentation/utils/ingredient_presentation.dart
+@@ -0,0 +1,40 @@
++String ingredientDisplayName(Map<String, dynamic> ingredient) {
++  final thaiName = ingredient['name_th']?.toString().trim() ?? '';
++  if (thaiName.isNotEmpty) return thaiName;
++
++  return ingredient['name']?.toString().trim() ?? '';
++}
++
++String vendorIngredientUnitLabel(String? unit) {
++  switch (unit) {
++    case 'g':
++      return 'กรัม';
++    case 'kg':
++      return 'กิโลกรัม';
++    case 'ml':
++      return 'มิลลิลิตร';
++    case 'L':
++    case 'l':
++      return 'ลิตร';
++    case 'piece':
++      return 'ชิ้น';
++    case 'egg':
++      return 'ฟอง';
++    case 'tablespoon':
++      return 'ช้อนโต๊ะ';
++    case 'teaspoon':
++      return 'ช้อนชา';
++    case 'cup':
++      return 'ถ้วย';
++    case 'bowl':
++      return 'ชาม';
++    case 'bottle':
++      return 'ขวด';
++    case 'can':
++      return 'กระป๋อง';
++    case 'pack':
++      return 'แพ็ก';
++    default:
++      return unit?.trim() ?? '';
++  }
++}
+diff --git before/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_card.dart after/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_card.dart
+index 9b7fe22..658c714 100644
+--- before/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_card.dart
++++ after/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_card.dart
+@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
+ 
+ import '../../../../theme/app_theme.dart';
+ import '../../domain/models/ingredient_model.dart';
++import '../utils/ingredient_presentation.dart';
+ 
+ class IngredientCard extends StatelessWidget {
+   final IngredientModel ingredient;
+@@ -107,7 +108,7 @@ class IngredientCard extends StatelessWidget {
+     final categoryColor = _categoryColor(ingredient.categoryName);
+     final displayUnit = ingredient.displayUnit ?? ingredient.baseUnit;
+     final conversion =
+-        '1 $displayUnit = ${_formatNumber(ingredient.weightPerUnit)} ${ingredient.baseUnit}';
++        '1 ${vendorIngredientUnitLabel(displayUnit)} = ${_formatNumber(ingredient.weightPerUnit)} ${vendorIngredientUnitLabel(ingredient.baseUnit)}';
+ 
+     return Container(
+       padding: const EdgeInsets.all(16),
+@@ -141,7 +142,7 @@ class IngredientCard extends StatelessWidget {
+                   crossAxisAlignment: CrossAxisAlignment.start,
+                   children: [
+                     Text(
+-                      ingredient.name,
++                      ingredient.displayName,
+                       maxLines: 2,
+                       overflow: TextOverflow.ellipsis,
+                       style: const TextStyle(
+diff --git before/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_dialog.dart after/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_dialog.dart
+index 9b62962..9554271 100644
+--- before/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_dialog.dart
++++ after/foodcourt_care/lib/features/vendor/presentation/widgets/ingredient_dialog.dart
+@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import '../../../../theme/app_theme.dart';
+ import '../../domain/models/ingredient_model.dart';
+ import '../providers/ingredient_provider.dart';
++import '../utils/ingredient_presentation.dart';
+ 
+ class IngredientDialog extends ConsumerStatefulWidget {
+   final IngredientModel? ingredient;
+@@ -25,6 +26,7 @@ class IngredientDialog extends ConsumerStatefulWidget {
+ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+   final _formKey = GlobalKey<FormState>();
+   late TextEditingController _nameController;
++  late TextEditingController _nameThController;
+   late TextEditingController _weightController;
+   late TextEditingController _densityController;
+   late TextEditingController _costController;
+@@ -47,6 +49,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+   bool _isLoading = false;
+   String? _errorMessage;
+   bool _isAutoFilled = false;
++  String? _autoFilledIngredientName;
+   Timer? _debounceTimer;
+ 
+   final List<String> _baseUnits = ['g', 'ml'];
+@@ -67,6 +70,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+     super.initState();
+     final ing = widget.ingredient;
+     _nameController = TextEditingController(text: ing?.name ?? '');
++    _nameThController = TextEditingController(text: ing?.nameTh ?? '');
+     _weightController = TextEditingController(
+       text: ing?.weightPerUnit.toString() ?? '1.0',
+     );
+@@ -117,6 +121,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+     _debounceTimer?.cancel();
+     _nameController.removeListener(_onNameChanged);
+     _nameController.dispose();
++    _nameThController.dispose();
+     _weightController.dispose();
+     _densityController.dispose();
+     _costController.dispose();
+@@ -156,6 +161,9 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+     _fatController.text = result.fat100g.toString();
+     _sugarController.text = result.sugar100g.toString();
+     _sodiumController.text = result.sodium100g.toString();
++    if (_nameThController.text.trim().isEmpty) {
++      _nameThController.text = result.nameTh ?? '';
++    }
+ 
+     setState(() {
+       _selectedCategoryId = result.categoryId;
+@@ -163,38 +171,10 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+       _selectedDisplayUnit = result.displayUnit ?? 'piece';
+       _nutritionSource = result.nutritionSource;
+       _isAutoFilled = true;
++      _autoFilledIngredientName = result.displayName;
+     });
+   }
+ 
+-  String _translateUnit(String unit) {
+-    switch (unit) {
+-      case 'g':
+-        return 'กรัม (g)';
+-      case 'ml':
+-        return 'มิลลิลิตร (ml)';
+-      case 'piece':
+-        return 'ชิ้น (piece)';
+-      case 'egg':
+-        return 'ฟอง (egg)';
+-      case 'tablespoon':
+-        return 'ช้อนโต๊ะ (tablespoon)';
+-      case 'teaspoon':
+-        return 'ช้อนชา (teaspoon)';
+-      case 'cup':
+-        return 'ถ้วยตวง (cup)';
+-      case 'bottle':
+-        return 'ขวด (bottle)';
+-      case 'bowl':
+-        return 'ชาม (bowl)';
+-      case 'can':
+-        return 'กระป๋อง (can)';
+-      case 'pack':
+-        return 'แพ็ค/ห่อ (pack)';
+-      default:
+-        return unit;
+-    }
+-  }
+-
+   Future<void> _submit() async {
+     if (!_formKey.currentState!.validate()) return;
+ 
+@@ -205,6 +185,9 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+ 
+     final data = {
+       'name': _nameController.text.trim(),
++      'name_th': _nameThController.text.trim().isEmpty
++          ? null
++          : _nameThController.text.trim(),
+       'category_id': _selectedCategoryId,
+       'base_unit': _selectedBaseUnit,
+       'display_unit': _selectedDisplayUnit,
+@@ -398,7 +381,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+                                 const SizedBox(width: 10),
+                                 Expanded(
+                                   child: Text(
+-                                    '✨ ดึงข้อมูลจากคลังกลางสำเร็จ (ที่มา: $_nutritionSource)',
++                                    '✨ ดึงข้อมูล $_autoFilledIngredientName จากคลังกลางสำเร็จ (ที่มา: $_nutritionSource)',
+                                     style: const TextStyle(
+                                       color: Colors.green,
+                                       fontSize: 12,
+@@ -412,8 +395,10 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+                                     color: Colors.green,
+                                     size: 16,
+                                   ),
+-                                  onPressed: () =>
+-                                      setState(() => _isAutoFilled = false),
++                                  onPressed: () => setState(() {
++                                    _isAutoFilled = false;
++                                    _autoFilledIngredientName = null;
++                                  }),
+                                 ),
+                               ],
+                             ),
+@@ -463,6 +448,21 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+                           ),
+                         ]),
+                         const SizedBox(height: 14),
++                        TextFormField(
++                          controller: _nameThController,
++                          style: const TextStyle(fontSize: 13),
++                          decoration: _buildInputDecoration(
++                            'ชื่อภาษาไทย (ไม่บังคับ)',
++                            Icons.translate_rounded,
++                          ),
++                          validator: (value) {
++                            final trimmed = value?.trim() ?? '';
++                            return trimmed.length > 150
++                                ? 'ต้องไม่เกิน 150 ตัวอักษร'
++                                : null;
++                          },
++                        ),
++                        const SizedBox(height: 14),
+                         _responsivePair([
+                           DropdownButtonFormField<int>(
+                             key: ValueKey(_selectedCategoryId),
+@@ -502,7 +502,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+                             items: _baseUnits.map((unit) {
+                               return DropdownMenuItem<String>(
+                                 value: unit,
+-                                child: Text(_translateUnit(unit)),
++                                child: Text(vendorIngredientUnitLabel(unit)),
+                               );
+                             }).toList(),
+                             onChanged: (val) =>
+@@ -526,7 +526,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
+                             items: _displayUnits.map((unit) {
+                               return DropdownMenuItem<String>(
+                                 value: unit,
+-                                child: Text(_translateUnit(unit)),
++                                child: Text(vendorIngredientUnitLabel(unit)),
+                               );
+                             }).toList(),
+                             onChanged: (val) => setState(
+diff --git before/foodcourt_care/lib/pages/vendor/menus_page.dart after/foodcourt_care/lib/pages/vendor/menus_page.dart
+index 5d7cc9a..8c4b32d 100644
+--- before/foodcourt_care/lib/pages/vendor/menus_page.dart
++++ after/foodcourt_care/lib/pages/vendor/menus_page.dart
+@@ -9,9 +9,40 @@ import '../../features/vendor/presentation/widgets/vendor_dialog.dart';
+ import 'dart:typed_data';
+ import 'package:file_picker/file_picker.dart';
+ import 'package:dio/dio.dart' show MultipartFile;
++import '../../core/config/app_config.dart';
++import '../../core/utils/image_path_resolver.dart';
++import '../../features/vendor/presentation/utils/ingredient_presentation.dart';
+ import '../../theme/app_theme.dart';
+ import 'dart:async';
+ 
++String _resolvedMenuImage(Map<String, dynamic>? menu) {
++  final source = menu ?? const <String, dynamic>{};
++  final foodValue = source['food'];
++  final food = foodValue is Map
++      ? Map<String, dynamic>.from(foodValue)
++      : const <String, dynamic>{};
++  final candidates = [
++    source['image_url'],
++    food['image_url'],
++    source['thumbnail'],
++    source['image'],
++    food['image_path'],
++    food['default_image'],
++  ];
++
++  for (final candidate in candidates) {
++    final value = candidate?.toString().trim() ?? '';
++    if (value.isEmpty) continue;
++    final resolved = ImagePathResolver.resolve(
++      value,
++      apiBaseUrl: AppConfig.apiBaseUrl,
++    );
++    if (resolved != null) return resolved;
++  }
++
++  return 'assets/images/pad_thai_1782763915542.jpg';
++}
++
+ class VendorMenusPage extends ConsumerStatefulWidget {
+   const VendorMenusPage({super.key});
+ 
+@@ -204,14 +235,7 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
+                                   ) ??
+                                   0.0;
+                               final cookTime = menu['cook_time'] ?? 10;
+-                              final imageUrl =
+-                                  menu['image_url']?.toString() ??
+-                                  food['image_url']?.toString() ??
+-                                  '';
+-                              final imagePath =
+-                                  food['image_path']?.toString() ??
+-                                  menu['image']?.toString() ??
+-                                  '';
++                              final imagePath = _resolvedMenuImage(menu);
+ 
+                               return DataRow(
+                                 cells: [
+@@ -222,9 +246,15 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
+                                       ),
+                                       child: ClipRRect(
+                                         borderRadius: BorderRadius.circular(8),
+-                                        child: imageUrl.startsWith('http')
++                                        child:
++                                            ImagePathResolver.isRemote(
++                                              imagePath,
++                                            )
+                                             ? Image.network(
+-                                                imageUrl,
++                                                imagePath,
++                                                webHtmlElementStrategy:
++                                                    WebHtmlElementStrategy
++                                                        .prefer,
+                                                 width: 44,
+                                                 height: 44,
+                                                 fit: BoxFit.cover,
+@@ -248,7 +278,7 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
+                                                     ),
+                                               )
+                                             : Image.asset(
+-                                                'assets/images/${imagePath.isNotEmpty ? imagePath : 'pad_thai_1782763915542.jpg'}',
++                                                imagePath,
+                                                 width: 44,
+                                                 height: 44,
+                                                 fit: BoxFit.cover,
+@@ -466,8 +496,7 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
+     final isAvailable = menu['is_available'] ?? true;
+     final price = double.tryParse(menu['price']?.toString() ?? '') ?? 0.0;
+     final cookTime = menu['cook_time'] ?? 10;
+-    final imagePath =
+-        food['image_path']?.toString() ?? 'pad_thai_1782763915542.jpg';
++    final imagePath = _resolvedMenuImage(menu);
+ 
+     return Container(
+       padding: const EdgeInsets.all(16),
+@@ -480,22 +509,40 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
+         children: [
+           ClipRRect(
+             borderRadius: BorderRadius.circular(12),
+-            child: Image.asset(
+-              'assets/images/$imagePath',
+-              width: 64,
+-              height: 64,
+-              fit: BoxFit.cover,
+-              errorBuilder: (context, error, stackTrace) => Container(
+-                width: 64,
+-                height: 64,
+-                color: const Color(0xFFF3F4F6),
+-                child: const Icon(
+-                  Icons.fastfood,
+-                  size: 24,
+-                  color: AppTheme.textLightGray,
+-                ),
+-              ),
+-            ),
++            child: ImagePathResolver.isRemote(imagePath)
++                ? Image.network(
++                    imagePath,
++                    webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
++                    width: 64,
++                    height: 64,
++                    fit: BoxFit.cover,
++                    errorBuilder: (context, error, stackTrace) => Container(
++                      width: 64,
++                      height: 64,
++                      color: const Color(0xFFF3F4F6),
++                      child: const Icon(
++                        Icons.fastfood,
++                        size: 24,
++                        color: AppTheme.textLightGray,
++                      ),
++                    ),
++                  )
++                : Image.asset(
++                    imagePath,
++                    width: 64,
++                    height: 64,
++                    fit: BoxFit.cover,
++                    errorBuilder: (context, error, stackTrace) => Container(
++                      width: 64,
++                      height: 64,
++                      color: const Color(0xFFF3F4F6),
++                      child: const Icon(
++                        Icons.fastfood,
++                        size: 24,
++                        color: AppTheme.textLightGray,
++                      ),
++                    ),
++                  ),
+           ),
+           const SizedBox(width: 16),
+           Expanded(
+@@ -653,6 +700,8 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+   List<Map<String, dynamic>> _autocompleteResults = [];
+   bool _isSearchingIng = false;
+   String? _searchError;
++  String? _duplicateIngredientWarning;
++  final _duplicateWarningKey = GlobalKey();
+   Map<String, dynamic>? _selectedIngredient;
+   Timer? _searchDebounce;
+   Timer? _previewDebounce;
+@@ -743,6 +792,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+             return {
+               'ingredient_id': item['ingredient_id'],
+               'name': ingredient['name'] ?? 'วัตถุดิบ',
++              'name_th': ingredient['name_th'],
+               'quantity':
+                   double.tryParse(item['quantity']?.toString() ?? '') ?? 0.0,
+               'unit': item['unit'] ?? 'g',
+@@ -787,6 +837,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+       setState(() {
+         _autocompleteResults = [];
+         _searchError = null;
++        _duplicateIngredientWarning = null;
+       });
+       return;
+     }
+@@ -822,12 +873,19 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+       (row) => row['ingredient_id'] == _selectedIngredient!['id'],
+     );
+     if (duplicateIndex >= 0 && duplicateIndex != _editingIngredientIndex) {
+-      ScaffoldMessenger.of(context).showSnackBar(
+-        const SnackBar(
+-          content: Text('วัตถุดิบนี้อยู่ในสูตรแล้ว กรุณาแก้ไขรายการเดิม'),
+-          backgroundColor: Colors.orange,
+-        ),
+-      );
++      setState(() {
++        _duplicateIngredientWarning =
++            'วัตถุดิบนี้มีอยู่ในสูตรแล้ว กรุณาแก้ไขปริมาณจากรายการเดิม';
++      });
++      WidgetsBinding.instance.addPostFrameCallback((_) {
++        final warningContext = _duplicateWarningKey.currentContext;
++        if (!mounted || warningContext == null) return;
++        Scrollable.ensureVisible(
++          warningContext,
++          duration: const Duration(milliseconds: 200),
++          alignment: 0.25,
++        );
++      });
+       return;
+     }
+ 
+@@ -835,6 +893,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+       final row = <String, dynamic>{
+         'ingredient_id': _selectedIngredient!['id'],
+         'name': _selectedIngredient!['name'],
++        'name_th': _selectedIngredient!['name_th'],
+         'quantity': qty,
+         'unit': _selectedUnit,
+         'loss_percent': _editingIngredientIndex == null
+@@ -864,6 +923,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+       _selectedIngredient = null;
+       _qtyController.text = '100';
+       _editingIngredientIndex = null;
++      _duplicateIngredientWarning = null;
+       _searchIngController.clear();
+     });
+     _scheduleNutritionPreview();
+@@ -1253,17 +1313,11 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                       if (_fileBytes != null) {
+                         return Image.memory(_fileBytes!, fit: BoxFit.cover);
+                       }
+-                      final imageUrl =
+-                          widget.menu?['image_url']?.toString() ??
+-                          widget.menu?['food']?['image_url']?.toString() ??
+-                          '';
+-                      final imagePath =
+-                          widget.menu?['food']?['image_path']?.toString() ??
+-                          widget.menu?['image']?.toString() ??
+-                          '';
+-                      if (imageUrl.startsWith('http')) {
++                      final imagePath = _resolvedMenuImage(widget.menu);
++                      if (ImagePathResolver.isRemote(imagePath)) {
+                         return Image.network(
+-                          imageUrl,
++                          imagePath,
++                          webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                           fit: BoxFit.cover,
+                           errorBuilder: (_, _, _) => const Icon(
+                             Icons.fastfood,
+@@ -1271,9 +1325,9 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                             color: AppTheme.textLightGray,
+                           ),
+                         );
+-                      } else if (imagePath.isNotEmpty) {
++                      } else if (ImagePathResolver.isAsset(imagePath)) {
+                         return Image.asset(
+-                          'assets/images/$imagePath',
++                          imagePath,
+                           fit: BoxFit.cover,
+                           errorBuilder: (_, _, _) => const Icon(
+                             Icons.fastfood,
+@@ -1496,30 +1550,34 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+               separatorBuilder: (_, _) => const Divider(height: 1),
+               itemBuilder: (context, idx) {
+                 final item = _autocompleteResults[idx];
+-                return ListTile(
+-                  title: Text(
+-                    item['name'] ?? '',
+-                    style: const TextStyle(
+-                      fontSize: 12.5,
+-                      fontWeight: FontWeight.bold,
++                return Material(
++                  color: Colors.transparent,
++                  child: ListTile(
++                    title: Text(
++                      ingredientDisplayName(item),
++                      style: const TextStyle(
++                        fontSize: 12.5,
++                        fontWeight: FontWeight.bold,
++                      ),
+                     ),
+-                  ),
+-                  subtitle: Text(
+-                    '${item['category'] ?? 'อื่นๆ'} • ${item['display_unit'] ?? item['base_unit']} • ฐาน ${item['base_unit']} • ${item['nutrition_source'] ?? 'Manual'}',
+-                    style: const TextStyle(
+-                      fontSize: 10,
+-                      color: AppTheme.textMediumGray,
++                    subtitle: Text(
++                      '${item['category'] ?? 'อื่นๆ'} • ${vendorIngredientUnitLabel(item['display_unit']?.toString() ?? item['base_unit']?.toString())} • ฐาน ${vendorIngredientUnitLabel(item['base_unit']?.toString())} • ${item['nutrition_source'] ?? 'Manual'}',
++                      style: const TextStyle(
++                        fontSize: 10,
++                        color: AppTheme.textMediumGray,
++                      ),
+                     ),
++                    onTap: () {
++                      setState(() {
++                        _selectedIngredient = item;
++                        _selectedUnit = item['base_unit'] ?? 'g';
++                        _editingIngredientIndex = null;
++                        _duplicateIngredientWarning = null;
++                        _autocompleteResults = [];
++                        _searchIngController.clear();
++                      });
++                    },
+                   ),
+-                  onTap: () {
+-                    setState(() {
+-                      _selectedIngredient = item;
+-                      _selectedUnit = item['base_unit'] ?? 'g';
+-                      _editingIngredientIndex = null;
+-                      _autocompleteResults = [];
+-                      _searchIngController.clear();
+-                    });
+-                  },
+                 );
+               },
+             ),
+@@ -1544,24 +1602,30 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                 Row(
+                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                   children: [
+-                    Text(
+-                      'วัตถุดิบที่เลือก: ${_selectedIngredient!['name']}',
+-                      style: const TextStyle(
+-                        fontWeight: FontWeight.bold,
+-                        fontSize: 13,
+-                        color: AppTheme.textDarkGray,
++                    Expanded(
++                      child: Text(
++                        'วัตถุดิบที่เลือก: ${ingredientDisplayName(_selectedIngredient!)}',
++                        maxLines: 2,
++                        overflow: TextOverflow.ellipsis,
++                        style: const TextStyle(
++                          fontWeight: FontWeight.bold,
++                          fontSize: 13,
++                          color: AppTheme.textDarkGray,
++                        ),
+                       ),
+                     ),
+                     IconButton(
+                       icon: const Icon(Icons.close_rounded, size: 18),
+-                      onPressed: () =>
+-                          setState(() => _selectedIngredient = null),
++                      onPressed: () => setState(() {
++                        _selectedIngredient = null;
++                        _duplicateIngredientWarning = null;
++                      }),
+                     ),
+                   ],
+                 ),
+                 const SizedBox(height: 8),
+                 Text(
+-                  '1 ${_selectedIngredient!['display_unit'] ?? _selectedIngredient!['base_unit']} = ${_selectedIngredient!['weight_per_unit']} ${_selectedIngredient!['base_unit']} • ที่มา ${_selectedIngredient!['nutrition_source'] ?? 'Manual'}',
++                  '1 ${vendorIngredientUnitLabel(_selectedIngredient!['display_unit']?.toString() ?? _selectedIngredient!['base_unit']?.toString())} = ${_selectedIngredient!['weight_per_unit']} ${vendorIngredientUnitLabel(_selectedIngredient!['base_unit']?.toString())} • ที่มา ${_selectedIngredient!['nutrition_source'] ?? 'Manual'}',
+                   style: const TextStyle(
+                     fontSize: 10.5,
+                     color: AppTheme.textMediumGray,
+@@ -1598,11 +1662,13 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                               '${_selectedIngredient!['id']}-$_selectedUnit',
+                             ),
+                             initialValue: _selectedUnit,
++                            isExpanded: true,
+                             items: _selectedIngredientUnits.map((u) {
+                               return DropdownMenuItem<String>(
+                                 value: u,
+                                 child: Text(
+-                                  u,
++                                  vendorIngredientUnitLabel(u),
++                                  overflow: TextOverflow.ellipsis,
+                                   style: const TextStyle(fontSize: 12),
+                                 ),
+                               );
+@@ -1647,6 +1713,52 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+ 
+         const SizedBox(height: 16),
+ 
++        if (_duplicateIngredientWarning != null) ...[
++          Container(
++            key: _duplicateWarningKey,
++            width: double.infinity,
++            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
++            decoration: BoxDecoration(
++              color: const Color(0xFFFFF7ED),
++              borderRadius: BorderRadius.circular(10),
++              border: Border.all(color: const Color(0xFFF97316)),
++            ),
++            child: Row(
++              crossAxisAlignment: CrossAxisAlignment.start,
++              children: [
++                const Icon(
++                  Icons.warning_amber_rounded,
++                  color: Color(0xFFC2410C),
++                  size: 20,
++                ),
++                const SizedBox(width: 8),
++                Expanded(
++                  child: Text(
++                    _duplicateIngredientWarning!,
++                    style: const TextStyle(
++                      color: Color(0xFF9A3412),
++                      fontSize: 11.5,
++                      fontWeight: FontWeight.w600,
++                    ),
++                  ),
++                ),
++                IconButton(
++                  visualDensity: VisualDensity.compact,
++                  tooltip: 'ปิดคำเตือน',
++                  onPressed: () =>
++                      setState(() => _duplicateIngredientWarning = null),
++                  icon: const Icon(
++                    Icons.close_rounded,
++                    color: Color(0xFF9A3412),
++                    size: 18,
++                  ),
++                ),
++              ],
++            ),
++          ),
++          const SizedBox(height: 12),
++        ],
++
+         // Added Ingredients table list
+         if (_draftIngredients.isNotEmpty) ...[
+           const Text(
+@@ -1666,6 +1778,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+             itemBuilder: (context, idx) {
+               final ing = _draftIngredients[idx];
+               return Container(
++                key: ValueKey('recipe-ingredient-${ing['ingredient_id']}'),
+                 padding: const EdgeInsets.symmetric(
+                   horizontal: 12,
+                   vertical: 8,
+@@ -1683,7 +1796,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                         crossAxisAlignment: CrossAxisAlignment.start,
+                         children: [
+                           Text(
+-                            ing['name'] ?? '',
++                            ingredientDisplayName(ing),
+                             style: const TextStyle(
+                               fontSize: 12,
+                               fontWeight: FontWeight.bold,
+@@ -1692,7 +1805,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                           ),
+                           const SizedBox(height: 2),
+                           Text(
+-                            '${ing['quantity']} ${ing['unit']}${ing['converted_quantity_g'] != null ? ' • เทียบเท่า ${ing['converted_quantity_g']} g' : ''}',
++                            '${ing['quantity']} ${vendorIngredientUnitLabel(ing['unit']?.toString())}${ing['converted_quantity_g'] != null ? ' • เทียบเท่า ${ing['converted_quantity_g']} กรัม' : ''}',
+                             style: const TextStyle(
+                               fontSize: 10,
+                               color: AppTheme.textMediumGray,
+@@ -1713,6 +1826,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                           ..['id'] = ing['ingredient_id'];
+                         _qtyController.text = ing['quantity'].toString();
+                         _selectedUnit = ing['unit'].toString();
++                        _duplicateIngredientWarning = null;
+                       }),
+                     ),
+                     IconButton(
+@@ -1722,7 +1836,10 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                         size: 18,
+                       ),
+                       onPressed: () {
+-                        setState(() => _draftIngredients.removeAt(idx));
++                        setState(() {
++                          _draftIngredients.removeAt(idx);
++                          _duplicateIngredientWarning = null;
++                        });
+                         _scheduleNutritionPreview();
+                       },
+                     ),
+@@ -2041,6 +2158,41 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
+                 'จำนวนวัตถุดิบ:',
+                 '${_draftIngredients.length} รายการ',
+               ),
++              const SizedBox(height: 8),
++              ..._draftIngredients.map(
++                (ingredient) => Padding(
++                  padding: const EdgeInsets.symmetric(vertical: 3),
++                  child: Row(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    children: [
++                      const Icon(
++                        Icons.eco_outlined,
++                        size: 14,
++                        color: AppTheme.primaryColor,
++                      ),
++                      const SizedBox(width: 6),
++                      Expanded(
++                        child: Text(
++                          ingredientDisplayName(ingredient),
++                          style: const TextStyle(
++                            fontSize: 11,
++                            fontWeight: FontWeight.w600,
++                            color: AppTheme.textDarkGray,
++                          ),
++                        ),
++                      ),
++                      const SizedBox(width: 8),
++                      Text(
++                        '${ingredient['quantity']} ${vendorIngredientUnitLabel(ingredient['unit']?.toString())}',
++                        style: const TextStyle(
++                          fontSize: 10.5,
++                          color: AppTheme.textMediumGray,
++                        ),
++                      ),
++                    ],
++                  ),
++                ),
++              ),
+               const Divider(height: 24),
+               if (_nutritionPreview != null) ...[
+                 const Text(
+diff --git before/foodcourt_care/lib/widgets/menu_card.dart after/foodcourt_care/lib/widgets/menu_card.dart
+index 867fa56..5e0d20a 100644
+--- before/foodcourt_care/lib/widgets/menu_card.dart
++++ after/foodcourt_care/lib/widgets/menu_card.dart
+@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import 'package:go_router/go_router.dart';
++import '../core/config/app_config.dart';
++import '../core/utils/image_path_resolver.dart';
+ import '../features/menu/domain/models/vendor_menu.dart';
+ import '../features/profile/presentation/providers/favorite_provider.dart';
+ import '../theme/app_theme.dart';
+@@ -28,7 +30,8 @@ class MenuCard extends ConsumerWidget {
+     final isFav = favorites.contains(item.id);
+ 
+     return Semantics(
+-      label: 'การ์ดเมนูอาหาร ${item.name} ราคา ${item.price.toStringAsFixed(0)} บาท',
++      label:
++          'การ์ดเมนูอาหาร ${item.name} ราคา ${item.price.toStringAsFixed(0)} บาท',
+       child: Container(
+         decoration: BoxDecoration(
+           color: Colors.white,
+@@ -50,12 +53,15 @@ class MenuCard extends ConsumerWidget {
+   }
+ 
+   Widget _buildImage(String path, {required double height, double? width}) {
+-    if (path.startsWith('http://') || path.startsWith('https://')) {
++    final resolvedPath =
++        ImagePathResolver.resolve(path, apiBaseUrl: AppConfig.apiBaseUrl) ??
++        'assets/images/pad_thai.jpg';
++    if (ImagePathResolver.isRemote(resolvedPath)) {
+       return Semantics(
+         label: 'รูปภาพเมนู ${item.name}',
+         image: true,
+         child: CachedNetworkImage(
+-          imageUrl: path,
++          imageUrl: resolvedPath,
+           height: height,
+           width: width,
+           fit: BoxFit.cover,
+@@ -83,11 +89,12 @@ class MenuCard extends ConsumerWidget {
+       label: 'รูปภาพเมนู ${item.name}',
+       image: true,
+       child: Image.asset(
+-        path,
++        resolvedPath,
+         height: height,
+         width: width,
+         fit: BoxFit.cover,
+-        errorBuilder: (context, error, stackTrace) => _buildFallback(height, width),
++        errorBuilder: (context, error, stackTrace) =>
++            _buildFallback(height, width),
+       ),
+     );
+   }
+@@ -97,11 +104,7 @@ class MenuCard extends ConsumerWidget {
+       height: height,
+       width: width ?? double.infinity,
+       color: Colors.grey[200],
+-      child: const Icon(
+-        Icons.fastfood,
+-        size: 36,
+-        color: Colors.grey,
+-      ),
++      child: const Icon(Icons.fastfood, size: 36, color: Colors.grey),
+     );
+   }
+ 
+@@ -122,7 +125,11 @@ class MenuCard extends ConsumerWidget {
+                   topLeft: Radius.circular(18),
+                   topRight: Radius.circular(18),
+                 ),
+-                child: _buildImage(item.imagePath, height: 120, width: double.infinity),
++                child: _buildImage(
++                  item.imagePath,
++                  height: 120,
++                  width: double.infinity,
++                ),
+               ),
+               if (item.isRecommended)
+                 Positioned(
+@@ -207,7 +214,9 @@ class MenuCard extends ConsumerWidget {
+                         },
+                         customBorder: const CircleBorder(),
+                         child: Padding(
+-                          padding: const EdgeInsets.all(8.0), // 48dp touch target optimization
++                          padding: const EdgeInsets.all(
++                            8.0,
++                          ), // 48dp touch target optimization
+                           child: Icon(
+                             isFav ? Icons.favorite : Icons.favorite_border,
+                             color: isFav ? Colors.red : AppTheme.textMediumGray,
+@@ -222,7 +231,10 @@ class MenuCard extends ConsumerWidget {
+             ],
+           ),
+           Padding(
+-            padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
++            padding: const EdgeInsets.symmetric(
++              horizontal: 12.0,
++              vertical: 8.0,
++            ),
+             child: Column(
+               crossAxisAlignment: CrossAxisAlignment.start,
+               children: [
+@@ -271,7 +283,8 @@ class MenuCard extends ConsumerWidget {
+                       ),
+                     ),
+                     Semantics(
+-                      label: 'ให้พลังงาน ${item.calories.toStringAsFixed(0)} แคลอรี่',
++                      label:
++                          'ให้พลังงาน ${item.calories.toStringAsFixed(0)} แคลอรี่',
+                       child: Row(
+                         children: [
+                           const Icon(
+@@ -404,7 +417,9 @@ class MenuCard extends ConsumerWidget {
+                     ),
+                     Semantics(
+                       button: true,
+-                      label: isFav ? 'ปุ่มลบจากเมนูโปรด' : 'ปุ่มบันทึกเป็นเมนูโปรด',
++                      label: isFav
++                          ? 'ปุ่มลบจากเมนูโปรด'
++                          : 'ปุ่มบันทึกเป็นเมนูโปรด',
+                       child: Tooltip(
+                         message: isFav ? 'ลบจากโปรด' : 'เพิ่มในโปรด',
+                         child: Material(
+@@ -417,10 +432,14 @@ class MenuCard extends ConsumerWidget {
+                             },
+                             customBorder: const CircleBorder(),
+                             child: Padding(
+-                              padding: const EdgeInsets.all(8.0), // touch target size padding optimization
++                              padding: const EdgeInsets.all(
++                                8.0,
++                              ), // touch target size padding optimization
+                               child: Icon(
+                                 isFav ? Icons.favorite : Icons.favorite_border,
+-                                color: isFav ? Colors.red : AppTheme.textMediumGray,
++                                color: isFav
++                                    ? Colors.red
++                                    : AppTheme.textMediumGray,
+                                 size: 20,
+                               ),
+                             ),
+@@ -455,7 +474,8 @@ class MenuCard extends ConsumerWidget {
+                     ),
+                     const SizedBox(width: 12),
+                     Semantics(
+-                      label: 'ให้พลังงาน ${item.calories.toStringAsFixed(0)} แคลอรี่',
++                      label:
++                          'ให้พลังงาน ${item.calories.toStringAsFixed(0)} แคลอรี่',
+                       child: Row(
+                         children: [
+                           const Icon(
+diff --git before/after/foodcourt_care/test/image_path_resolver_test.dart after/foodcourt_care/test/image_path_resolver_test.dart
+new file mode 100644
+index 0000000..5eccfd0
+--- /dev/null
++++ after/foodcourt_care/test/image_path_resolver_test.dart
+@@ -0,0 +1,39 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:foodcourt_care/core/utils/image_path_resolver.dart';
++
++void main() {
++  const apiBaseUrl = 'http://127.0.0.1:8000/api';
++
++  final cases = <String?, String?>{
++    'assets/images/menu.jpg': 'assets/images/menu.jpg',
++    'assets/assets/images/menu.jpg': 'assets/images/menu.jpg',
++    'assets/assets/images/assets/images/menu.jpg': 'assets/images/menu.jpg',
++    'http://localhost/storage/menus/menu.jpg':
++        'http://localhost/storage/menus/menu.jpg',
++    'https://example.com/storage/menus/menu.jpg':
++        'https://example.com/storage/menus/menu.jpg',
++    'storage/menus/menu.jpg': 'http://127.0.0.1:8000/storage/menus/menu.jpg',
++    'menus/menu.jpg': 'http://127.0.0.1:8000/storage/menus/menu.jpg',
++    'ingredients/item.jpg':
++        'http://127.0.0.1:8000/storage/ingredients/item.jpg',
++    'menu.jpg': 'assets/images/menu.jpg',
++    '': null,
++    '   ': null,
++    null: null,
++  };
++
++  test('image paths are pure and idempotent', () {
++    for (final entry in cases.entries) {
++      final normalized = ImagePathResolver.resolve(
++        entry.key,
++        apiBaseUrl: apiBaseUrl,
++      );
++      expect(normalized, entry.value, reason: 'input: ${entry.key}');
++      expect(
++        ImagePathResolver.resolve(normalized, apiBaseUrl: apiBaseUrl),
++        entry.value,
++        reason: 'idempotence: ${entry.key}',
++      );
++    }
++  });
++}
+diff --git before/foodcourt_care/test/ingredient_refinement_test.dart after/foodcourt_care/test/ingredient_refinement_test.dart
+index 19cc611..a86d773 100644
+--- before/foodcourt_care/test/ingredient_refinement_test.dart
++++ after/foodcourt_care/test/ingredient_refinement_test.dart
+@@ -10,6 +10,7 @@ const _ingredient = IngredientModel(
+   categoryId: 1,
+   categoryName: 'Meat',
+   name: 'Chicken Breast',
++  nameTh: 'อกไก่',
+   baseUnit: 'g',
+   displayUnit: 'piece',
+   weightPerUnit: 120,
+@@ -46,8 +47,8 @@ void main() {
+       ),
+     );
+ 
+-    expect(find.text('Chicken Breast'), findsOneWidget);
+-    expect(find.text('1 piece = 120 g'), findsOneWidget);
++    expect(find.text('อกไก่'), findsOneWidget);
++    expect(find.text('1 ชิ้น = 120 กรัม'), findsOneWidget);
+     expect(find.text('165 kcal'), findsOneWidget);
+     expect(find.text('Protein 31 g'), findsOneWidget);
+     expect(find.text('Source: USDA'), findsOneWidget);
+@@ -55,6 +56,16 @@ void main() {
+     expect(tester.takeException(), isNull);
+   });
+ 
++  test('ingredient display name falls back to canonical English name', () {
++    final ingredient = IngredientModel.fromJson({
++      ..._ingredient.toJson(),
++      'name_th': null,
++    });
++
++    expect(ingredient.displayName, 'Chicken Breast');
++    expect(ingredient.name, 'Chicken Breast');
++  });
++
+   testWidgets('ingredient dialog is narrow-screen safe and preserves source', (
+     tester,
+   ) async {
+@@ -93,6 +104,10 @@ void main() {
+ 
+     expect(savedData, isNotNull);
+     expect(savedData!['nutrition_source'], 'USDA');
++    expect(savedData!['name'], 'Chicken Breast');
++    expect(savedData!['name_th'], 'อกไก่');
++    expect(savedData!['base_unit'], 'g');
++    expect(savedData!['display_unit'], 'piece');
+     expect(savedData!['is_active'], 1);
+     expect(savedData!['barcode'], '885000000001');
+     expect(tester.takeException(), isNull);
+diff --git before/foodcourt_care/test/menu_recipe_builder_test.dart after/foodcourt_care/test/menu_recipe_builder_test.dart
+index c547e49..bec3f4b 100644
+--- before/foodcourt_care/test/menu_recipe_builder_test.dart
++++ after/foodcourt_care/test/menu_recipe_builder_test.dart
+@@ -2,8 +2,35 @@ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:foodcourt_care/features/vendor/domain/models/ingredient_model.dart';
++import 'package:foodcourt_care/features/vendor/domain/models/vendor_profile.dart';
++import 'package:foodcourt_care/features/vendor/domain/repositories/vendor_admin_repository.dart';
++import 'package:foodcourt_care/features/vendor/presentation/providers/vendor_admin_provider.dart';
+ import 'package:foodcourt_care/pages/vendor/menus_page.dart';
+ 
++class _FakeVendorAdminRepository implements VendorAdminRepository {
++  static const ingredient = <String, dynamic>{
++    'id': 7,
++    'name': 'Egg',
++    'name_th': 'ไข่ไก่',
++    'category': 'Egg',
++    'base_unit': 'g',
++    'display_unit': 'egg',
++    'weight_per_unit': 50,
++    'nutrition_source': 'USDA',
++  };
++
++  @override
++  Future<List<Map<String, dynamic>>> searchIngredients(String query) async {
++    return [ingredient];
++  }
++
++  @override
++  Future<VendorProfile> getProfile() => throw UnimplementedError();
++
++  @override
++  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
++}
++
+ void main() {
+   test(
+     'ingredient density remains optional and round-trips when configured',
+@@ -50,4 +77,66 @@ void main() {
+     expect(find.byType(MenuWizardDialog), findsOneWidget);
+     expect(tester.takeException(), isNull);
+   });
++
++  testWidgets(
++    'duplicate ingredient stays single and warns inside the 360x640 dialog',
++    (tester) async {
++      tester.view.physicalSize = const Size(360, 640);
++      tester.view.devicePixelRatio = 1;
++      addTearDown(tester.view.resetPhysicalSize);
++      addTearDown(tester.view.resetDevicePixelRatio);
++
++      await tester.pumpWidget(
++        ProviderScope(
++          overrides: [
++            vendorAdminRepositoryProvider.overrideWithValue(
++              _FakeVendorAdminRepository(),
++            ),
++          ],
++          child: const MaterialApp(home: Scaffold(body: MenuWizardDialog())),
++        ),
++      );
++      await tester.pumpAndSettle();
++
++      await tester.enterText(find.byType(TextField).first, 'Localized Menu');
++      await tester.tap(find.text('ถัดไป'));
++      await tester.pumpAndSettle();
++
++      Future<void> searchAndSelectEgg() async {
++        await tester.enterText(find.byType(TextField).first, 'Egg');
++        await tester.pump(const Duration(milliseconds: 400));
++        await tester.pumpAndSettle();
++        await tester.tap(find.text('ไข่ไก่').first);
++        await tester.pumpAndSettle();
++      }
++
++      await searchAndSelectEgg();
++      await tester.ensureVisible(find.text('เพิ่มเข้าสูตร'));
++      await tester.tap(find.text('เพิ่มเข้าสูตร'));
++      await tester.pumpAndSettle();
++
++      expect(find.byKey(const ValueKey('recipe-ingredient-7')), findsOneWidget);
++
++      await searchAndSelectEgg();
++      await tester.ensureVisible(find.text('เพิ่มเข้าสูตร'));
++      await tester.tap(find.text('เพิ่มเข้าสูตร'));
++      await tester.pumpAndSettle();
++
++      expect(find.byKey(const ValueKey('recipe-ingredient-7')), findsOneWidget);
++      final warning = find.text(
++        'วัตถุดิบนี้มีอยู่ในสูตรแล้ว กรุณาแก้ไขปริมาณจากรายการเดิม',
++      );
++      expect(warning, findsOneWidget);
++      expect(
++        find.ancestor(of: warning, matching: find.byType(Dialog)),
++        findsOneWidget,
++      );
++
++      final warningRect = tester.getRect(warning);
++      final dialogRect = tester.getRect(find.byType(Dialog));
++      expect(warningRect.top, greaterThanOrEqualTo(dialogRect.top));
++      expect(warningRect.bottom, lessThanOrEqualTo(dialogRect.bottom));
++      expect(tester.takeException(), isNull);
++    },
++  );
+ }

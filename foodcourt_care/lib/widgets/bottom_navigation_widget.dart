@@ -37,10 +37,13 @@ class BottomNavigationWidget extends StatelessWidget {
                 highlightColor: Colors.transparent,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? AppTheme.primaryColor.withOpacity(0.12)
+                        ? AppTheme.primaryColor.withValues(alpha: 0.12)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -49,7 +52,9 @@ class BottomNavigationWidget extends StatelessWidget {
                     children: [
                       Icon(
                         _getIconForTab(tab, isSelected),
-                        color: isSelected ? AppTheme.primaryColor : AppTheme.textMediumGray,
+                        color: isSelected
+                            ? AppTheme.primaryColor
+                            : AppTheme.textMediumGray,
                         size: 24,
                       ),
                       AnimatedContainer(

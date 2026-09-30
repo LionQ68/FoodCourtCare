@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\HealthProfile;
 use App\Models\Allergen;
 use App\Models\Disease;
+use App\Models\HealthProfile;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Role;
@@ -89,7 +89,29 @@ class NutritionDashboardTest extends TestCase
                     'message',
                     'minimum_analyzable_days',
                 ],
+                'nutrients',
+                'energy_calculation' => ['bmr_kcal', 'pal', 'tdee_kcal', 'sources'],
+                'reference_sources',
             ]);
+
+        $response->assertJsonCount(26, 'nutrients');
+        $this->assertSame(
+            'mifflin_1990',
+            $response->json('energy_calculation.sources.0.code')
+        );
+        $calcium = collect($response->json('nutrients'))->firstWhere('code', 'calcium');
+        $this->assertSame('nih_dri', $calcium['sources'][0]['code']);
+        $protein = collect($response->json('nutrients'))->firstWhere('code', 'protein');
+        $fat = collect($response->json('nutrients'))->firstWhere('code', 'fat');
+        $sugar = collect($response->json('nutrients'))->firstWhere('code', 'sugar');
+        $sodium = collect($response->json('nutrients'))->firstWhere('code', 'sodium');
+        $this->assertSame('target', $protein['target_type']);
+        $this->assertNotNull($protein['target']);
+        $this->assertSame('upper_limit', $fat['target_type']);
+        $this->assertNull($fat['target']);
+        $this->assertEquals($response->json('goal.fat'), $fat['maximum']);
+        $this->assertSame('proxy_upper_limit', $sugar['target_type']);
+        $this->assertSame('upper_limit', $sodium['target_type']);
 
         // Females (Mifflin-St Jeor): BMR = (10 * 50) + (6.25 * 160) - (5 * 25) - 161 = 1214
         // TDEE = 1214 * 1.55 = 1881.7 => 1882
@@ -137,6 +159,14 @@ class NutritionDashboardTest extends TestCase
             ->assertJsonPath('profile_context.diseases.0.slug', 'diabetes')
             ->assertJsonPath('profile_context.allergies.0.slug', 'shrimp')
             ->assertJsonPath('profile_context.applied_conditions.0.slug', 'diabetes');
+
+        $carbohydrate = collect($response->json('nutrients'))->firstWhere('code', 'carbohydrate');
+        $sugar = collect($response->json('nutrients'))->firstWhere('code', 'sugar');
+        $this->assertSame('clinical_upper_limit', $carbohydrate['target_type']);
+        $this->assertNull($carbohydrate['target']);
+        $this->assertEquals(200.0, $carbohydrate['maximum']);
+        $this->assertSame('clinical_upper_limit', $sugar['target_type']);
+        $this->assertEquals(24.0, $sugar['maximum']);
     }
 
     public function test_dashboard_marks_missing_health_profile_as_incomplete(): void
@@ -149,6 +179,113 @@ class NutritionDashboardTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('profile_context.is_complete', false);
+    }
+
+    public function test_ckd_g3b_uses_stage_specific_rule_and_keeps_lab_driven_targets_manual(): void
+    {
+        $kidney = Disease::create(['name' => 'โรคไต', 'slug' => 'kidney']);
+        $this->user->diseases()->attach($kidney->id, [
+            'stage_system' => 'KDIGO_2024',
+            'stage_code' => 'G3b',
+            'secondary_stage_code' => 'A2',
+            'dialysis_status' => 'none',
+            'clinician_confirmed' => true,
+        ]);
+
+        $response = $this->actingAs($this->user)->getJson('/api/dashboard/nutrition');
+
+        $response->assertOk()
+            ->assertJsonPath('profile_context.diseases.0.stage_code', 'G3b')
+            ->assertJsonPath('profile_context.diseases.0.secondary_stage_code', 'A2')
+            ->assertJsonPath('profile_context.applied_conditions.0.stage_code', 'G3b')
+            ->assertJsonPath('goal.protein', 40)
+            ->assertJsonPath('goal.sodium', 2000);
+
+        $protein = collect($response->json('nutrients'))->firstWhere('code', 'protein');
+        $potassium = collect($response->json('nutrients'))->firstWhere('code', 'potassium');
+        $this->assertSame('clinical_upper_limit', $protein['target_type']);
+        $this->assertNull($protein['target']);
+        $this->assertEquals(40.0, $protein['maximum']);
+        $this->assertSame('kdigo_2024', collect($protein['sources'])->last()['code']);
+        $this->assertNotEmpty($potassium['target']);
+        $this->assertTrue(collect($response->json('warnings'))->contains(
+            fn (array $warning) => $warning['code'] === 'ckd_labs_required'
+        ));
+    }
+
+    public function test_ckd_without_stage_does_not_apply_a_protein_restriction(): void
+    {
+        $kidney = Disease::create(['name' => 'โรคไต', 'slug' => 'kidney']);
+        $this->user->diseases()->attach($kidney->id, [
+            'stage_system' => 'KDIGO_2024',
+            'stage_code' => 'unknown',
+            'dialysis_status' => 'unknown',
+        ]);
+
+        $response = $this->actingAs($this->user)->getJson('/api/dashboard/nutrition');
+
+        $response->assertOk();
+        $this->assertGreaterThan(40, $response->json('goal.protein'));
+        $this->assertTrue(collect($response->json('warnings'))->contains(
+            fn (array $warning) => $warning['code'] === 'ckd_stage_required'
+        ));
+    }
+
+    public function test_unspecified_sex_is_not_silently_treated_as_male(): void
+    {
+        $this->user->healthProfile->update([
+            'gender' => 'prefer_not_to_say',
+            'sex_for_nutrition' => 'unspecified',
+        ]);
+
+        $response = $this->actingAs($this->user)->getJson('/api/dashboard/nutrition');
+
+        $response->assertOk()
+            ->assertJsonPath('energy_calculation.sex_for_nutrition', 'unspecified')
+            ->assertJsonPath('goal.energy', 2010);
+        $iron = collect($response->json('nutrients'))->firstWhere('code', 'iron');
+        $this->assertNull($iron['target']);
+        $this->assertTrue(collect($response->json('warnings'))->contains(
+            fn (array $warning) => $warning['code'] === 'sex_for_nutrition_unspecified'
+        ));
+    }
+
+    public function test_health_profile_persists_and_returns_structured_ckd_stage(): void
+    {
+        $kidney = Disease::create(['name' => 'โรคไต', 'slug' => 'kidney']);
+
+        $response = $this->actingAs($this->user)->postJson('/api/health-profile', [
+            'age' => 25,
+            'weight' => 50,
+            'height' => 160,
+            'gender' => 'female',
+            'sex_for_nutrition' => 'female',
+            'activity_level' => 'moderately_active',
+            'disease_profiles' => [[
+                'disease_id' => $kidney->id,
+                'stage_system' => 'KDIGO_2024',
+                'stage_code' => 'G4',
+                'secondary_stage_code' => 'A3',
+                'dialysis_status' => 'none',
+                'clinician_confirmed' => true,
+            ]],
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.sex_for_nutrition', 'female')
+            ->assertJsonPath('data.disease_profiles.0.slug', 'kidney')
+            ->assertJsonPath('data.disease_profiles.0.stage_code', 'G4')
+            ->assertJsonPath('data.disease_profiles.0.secondary_stage_code', 'A3');
+
+        $this->assertDatabaseHas('user_diseases', [
+            'user_id' => $this->user->id,
+            'disease_id' => $kidney->id,
+            'stage_system' => 'KDIGO_2024',
+            'stage_code' => 'G4',
+            'secondary_stage_code' => 'A3',
+            'dialysis_status' => 'none',
+            'clinician_confirmed' => true,
+        ]);
     }
 
     public function test_user_can_increment_water_intake()

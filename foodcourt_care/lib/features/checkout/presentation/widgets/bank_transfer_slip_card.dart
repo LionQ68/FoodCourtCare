@@ -61,7 +61,7 @@ class _BankTransferSlipCardState extends ConsumerState<BankTransferSlipCard> {
       SnackBar(
         content: Text(
           success
-              ? 'ตรวจสอบสลิปสำเร็จ ส่งออเดอร์ให้ร้านแล้ว'
+              ? 'ส่งสลิปแล้ว รอร้านค้าตรวจสอบและยืนยันการชำระเงิน'
               : state.error ?? 'สลิปไม่ผ่านการตรวจสอบ',
         ),
         backgroundColor: success ? const Color(0xFF10B981) : Colors.redAccent,
@@ -76,12 +76,16 @@ class _BankTransferSlipCardState extends ConsumerState<BankTransferSlipCard> {
     final paymentState = ref.watch(paymentProvider);
     final payment =
         _currentPayment(paymentState.paymentIntent) ?? widget.payment;
-    final receiver = Map<String, dynamic>.from(payment['receiver'] as Map? ?? {});
+    final receiver = Map<String, dynamic>.from(
+      payment['receiver'] as Map? ?? {},
+    );
     final shopName = receiver['name']?.toString() ?? 'FoodCourtCare';
     final qrUrl = receiver['payment_qr_url']?.toString() ?? '';
     final amount = double.tryParse(payment['amount']?.toString() ?? '') ?? 0;
     final isPaid = payment['status'] == 'paid';
+    final awaitingReview = payment['review']?['status'] == 'pending';
     final isOcr = payment['verification_method'] == 'image_ocr';
+    final progressStep = isPaid ? 3 : (awaitingReview ? 2 : 1);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -140,15 +144,21 @@ class _BankTransferSlipCardState extends ConsumerState<BankTransferSlipCard> {
             ],
           ),
           const SizedBox(height: 18),
+          _PaymentProgress(currentStep: progressStep),
+          const SizedBox(height: 18),
           if (isOcr) ...[
-            const Text('ตรวจข้อมูลจากรูปสลิปเท่านั้น ยังไม่ได้ยืนยันเงินเข้ากับธนาคาร',
-              style: TextStyle(color: Color(0xFF92400E))),
+            const Text(
+              'ตรวจข้อมูลจากรูปสลิปเท่านั้น ยังไม่ได้ยืนยันเงินเข้ากับธนาคาร',
+              style: TextStyle(color: Color(0xFF92400E)),
+            ),
             const SizedBox(height: 12),
           ],
           if (receiver.isNotEmpty) ...[
             Text('ชื่อบัญชี: ${receiver['account_name']}'),
             const SizedBox(height: 4),
-            SelectableText('บัญชี: ${receiver['account_number']} • รหัสธนาคาร ${receiver['bank_code']}'),
+            SelectableText(
+              'บัญชี: ${receiver['account_number']} • รหัสธนาคาร ${receiver['bank_code']}',
+            ),
             const SizedBox(height: 12),
           ],
           Container(
@@ -161,7 +171,24 @@ class _BankTransferSlipCardState extends ConsumerState<BankTransferSlipCard> {
             ),
             child: _buildQr(qrUrl),
           ),
-          if (!isPaid) ...[
+          if (awaitingReview) ...[
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('ส่งสลิปแล้ว • รอร้านค้ายืนยัน ยังไม่ชำระสำเร็จ'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  ref.read(paymentProvider.notifier).refreshTransferPayments(),
+              child: const Text('ตรวจสอบสถานะล่าสุด'),
+            ),
+          ],
+          if (payment['review']?['status'] == 'rejected')
+            Text(
+              payment['verification']?['rejection_reason']?.toString() ??
+                  'ร้านค้าปฏิเสธสลิป กรุณาตรวจสอบแล้วส่งใหม่',
+              style: const TextStyle(color: Colors.red),
+            ),
+          if (!isPaid && !awaitingReview) ...[
             const SizedBox(height: 16),
             if (_slipBytes != null) ...[
               ClipRRect(
@@ -203,7 +230,7 @@ class _BankTransferSlipCardState extends ConsumerState<BankTransferSlipCard> {
                         ),
                       )
                     : const Icon(Icons.fact_check_outlined),
-                label: const Text('แนบสลิปและตรวจสอบ'),
+                label: const Text('ส่งสลิปให้ร้านค้าตรวจสอบ'),
               ),
             ),
           ],
@@ -242,14 +269,115 @@ class _BankTransferSlipCardState extends ConsumerState<BankTransferSlipCard> {
       return Image.asset(
         resolvedUrl,
         fit: BoxFit.contain,
-        errorBuilder: (_, _, _) =>
-            unavailable,
+        errorBuilder: (_, _, _) => unavailable,
       );
     }
     return Image.network(
       resolvedUrl,
       fit: BoxFit.contain,
       errorBuilder: (_, _, _) => unavailable,
+    );
+  }
+}
+
+class _PaymentProgress extends StatelessWidget {
+  const _PaymentProgress({required this.currentStep});
+
+  final int currentStep;
+
+  static const _labels = ['แนบสลิป', 'ร้านค้าตรวจสอบ', 'ส่งเข้าครัว'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'ขั้นตอนการดำเนินการ ${_labels[currentStep - 1]}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'ขั้นตอนการดำเนินการ',
+            style: TextStyle(
+              color: AppTheme.textDarkGray,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: List.generate(_labels.length * 2 - 1, (index) {
+              if (index.isOdd) {
+                final connectorStep = index ~/ 2 + 1;
+                return Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    height: 3,
+                    color: connectorStep < currentStep
+                        ? const Color(0xFF22A447)
+                        : const Color(0xFFE5E7EB),
+                  ),
+                );
+              }
+
+              final step = index ~/ 2 + 1;
+              final isComplete = step < currentStep;
+              final isCurrent = step == currentStep;
+              final color = isComplete
+                  ? const Color(0xFF22A447)
+                  : isCurrent
+                  ? AppTheme.primaryColor
+                  : const Color(0xFFD1D5DB);
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: isComplete
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      )
+                    : Text(
+                        '$step',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+              );
+            }),
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: _labels.asMap().entries.map((entry) {
+              final step = entry.key + 1;
+              return Expanded(
+                child: Text(
+                  entry.value,
+                  textAlign: step == 1
+                      ? TextAlign.left
+                      : step == _labels.length
+                      ? TextAlign.right
+                      : TextAlign.center,
+                  style: TextStyle(
+                    color: step == currentStep
+                        ? AppTheme.primaryColor
+                        : step < currentStep
+                        ? const Color(0xFF22A447)
+                        : AppTheme.textLightGray,
+                    fontSize: 10,
+                    fontWeight: step == currentStep
+                        ? FontWeight.bold
+                        : FontWeight.w500,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
     );
   }
 }

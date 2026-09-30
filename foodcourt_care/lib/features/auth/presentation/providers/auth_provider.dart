@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../notifications/presentation/web_push.dart';
 import '../../application/auth_service.dart';
 import '../../application/session_lifecycle_service.dart';
 import '../../domain/models/user.dart';
@@ -55,6 +56,9 @@ class AuthNotifier extends Notifier<User?> {
   }
 
   Future<void> logout() async {
+    try {
+      await disableWebPush();
+    } catch (_) {}
     final service = ref.read(authServiceProvider);
     try {
       await service.logout();
@@ -72,4 +76,3 @@ class AuthNotifier extends Notifier<User?> {
 final authProvider = NotifierProvider<AuthNotifier, User?>(() {
   return AuthNotifier();
 });
-

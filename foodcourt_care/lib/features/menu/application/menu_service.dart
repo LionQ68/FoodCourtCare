@@ -3,6 +3,7 @@ import '../domain/models/category.dart';
 import '../domain/models/vendor_menu.dart';
 import '../domain/models/option_group.dart';
 import '../domain/models/menu_nutrition_impact.dart';
+import '../domain/models/menu_ingredient_nutrition.dart';
 import '../domain/repositories/menu_repository.dart';
 import '../infrastructure/repositories/menu_repository_impl.dart';
 
@@ -25,6 +26,8 @@ class MenuService {
       _menuRepository.getMenuNutrition(id);
   Future<MenuNutritionImpact> getMenuNutritionImpact(int id, int quantity) =>
       _menuRepository.getMenuNutritionImpact(id, quantity);
+  Future<MenuIngredientNutritionBreakdown> getMenuIngredientNutrition(int id) =>
+      _menuRepository.getMenuIngredientNutrition(id);
   Future<List<MenuOptionGroup>> getMenuOptions(int id) =>
       _menuRepository.getMenuOptions(id);
 }

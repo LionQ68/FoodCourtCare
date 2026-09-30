@@ -1,12 +1,24 @@
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/vendor_profile.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import 'vendor_admin_provider.dart';
 
+class VendorProfileUpload {
+  final Uint8List bytes;
+  final String filename;
+
+  const VendorProfileUpload({required this.bytes, required this.filename});
+
+  MultipartFile toMultipartFile() =>
+      MultipartFile.fromBytes(bytes, filename: filename);
+}
+
 class VendorProfileNotifier extends AsyncNotifier<VendorProfile> {
-  dynamic selectedLogo;
-  dynamic selectedCover;
-  dynamic selectedPaymentQr;
+  Object? selectedLogo;
+  Object? selectedCover;
+  Object? selectedPaymentQr;
   int? selectedCategoryId;
 
   @override
@@ -64,15 +76,15 @@ class VendorProfileNotifier extends AsyncNotifier<VendorProfile> {
     }
 
     if (selectedLogo != null) {
-      data['logo'] = selectedLogo;
+      data['logo'] = _requestValue(selectedLogo!);
     }
 
     if (selectedCover != null) {
-      data['cover_image'] = selectedCover;
+      data['cover_image'] = _requestValue(selectedCover!);
     }
 
     if (selectedPaymentQr != null) {
-      data['payment_qr'] = selectedPaymentQr;
+      data['payment_qr'] = _requestValue(selectedPaymentQr!);
     }
 
     state = const AsyncValue.loading();
@@ -91,6 +103,12 @@ class VendorProfileNotifier extends AsyncNotifier<VendorProfile> {
       state = AsyncValue.error(e, stack);
       return false;
     }
+  }
+
+  Object _requestValue(Object selected) {
+    return selected is VendorProfileUpload
+        ? selected.toMultipartFile()
+        : selected;
   }
 
   Future<bool> deleteLogo() async {

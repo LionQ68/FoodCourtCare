@@ -9,6 +9,13 @@ class VendorResource extends JsonResource
 {
     public function toArray($request): array
     {
+        $attributes = $this->resource->getAttributes();
+        $rating = array_key_exists('reviews_avg_rating', $attributes)
+            ? (float) ($attributes['reviews_avg_rating'] ?? 0)
+            : (float) ($this->rating ?? 0);
+        $reviewsCount = array_key_exists('reviews_count', $attributes)
+            ? (int) ($attributes['reviews_count'] ?? 0)
+            : 0;
         $logoUrl = ImagePathNormalizer::normalize($this->logo, $request->getSchemeAndHttpHost());
         $coverImageUrl = ImagePathNormalizer::normalize($this->cover_image, $request->getSchemeAndHttpHost());
         $paymentQrUrl = ImagePathNormalizer::normalize($this->payment_qr, $request->getSchemeAndHttpHost());
@@ -37,7 +44,9 @@ class VendorResource extends JsonResource
             'status' => $this->status ?? 'pending',
             'is_open' => (bool) ($this->is_open ?? true),
             'is_active' => (bool) ($this->is_active ?? true),
-            'rating' => (float) ($this->rating ?? 0.0),
+            'deleted_at' => $this->deleted_at?->toISOString(),
+            'rating' => $rating,
+            'reviews_count' => $reviewsCount,
             'owner' => [
                 'name' => $this->owner?->name,
                 'email' => $this->owner?->email,

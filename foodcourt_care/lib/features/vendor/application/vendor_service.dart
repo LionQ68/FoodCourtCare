@@ -8,9 +8,12 @@ class VendorService {
 
   VendorService(this._vendorRepository);
 
-  Future<List<Vendor>> getPopularVendors() => _vendorRepository.getPopularVendors();
+  Future<List<Vendor>> getPopularVendors() =>
+      _vendorRepository.getPopularVendors();
   Future<List<Vendor>> getAllVendors() => _vendorRepository.getAllVendors();
   Future<Vendor> getVendor(int id) => _vendorRepository.getVendor(id);
+  Future<VendorReviews> getReviews(int vendorId) =>
+      _vendorRepository.getReviews(vendorId);
 }
 
 final vendorServiceProvider = Provider<VendorService>((ref) {

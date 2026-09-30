@@ -15,6 +15,9 @@ class HealthOnboardingState {
   final String gender;
   final String activityLevel;
   final List<Disease> selectedDiseases;
+  final String ckdStage;
+  final String ckdAlbuminuriaStage;
+  final String dialysisStatus;
   final double? budget;
   final List<Allergen> selectedAllergens;
   final String healthGoal;
@@ -28,6 +31,9 @@ class HealthOnboardingState {
     this.gender = 'prefer_not_to_say',
     this.activityLevel = 'moderately_active',
     this.selectedDiseases = const [],
+    this.ckdStage = 'unknown',
+    this.ckdAlbuminuriaStage = 'unknown',
+    this.dialysisStatus = 'none',
     this.budget,
     this.selectedAllergens = const [],
     this.healthGoal = '',
@@ -42,6 +48,9 @@ class HealthOnboardingState {
     String? gender,
     String? activityLevel,
     List<Disease>? selectedDiseases,
+    String? ckdStage,
+    String? ckdAlbuminuriaStage,
+    String? dialysisStatus,
     double? budget,
     List<Allergen>? selectedAllergens,
     String? healthGoal,
@@ -55,6 +64,9 @@ class HealthOnboardingState {
       gender: gender ?? this.gender,
       activityLevel: activityLevel ?? this.activityLevel,
       selectedDiseases: selectedDiseases ?? this.selectedDiseases,
+      ckdStage: ckdStage ?? this.ckdStage,
+      ckdAlbuminuriaStage: ckdAlbuminuriaStage ?? this.ckdAlbuminuriaStage,
+      dialysisStatus: dialysisStatus ?? this.dialysisStatus,
       budget: budget ?? this.budget,
       selectedAllergens: selectedAllergens ?? this.selectedAllergens,
       healthGoal: healthGoal ?? this.healthGoal,
@@ -77,6 +89,9 @@ class HealthOnboardingNotifier extends Notifier<HealthOnboardingState> {
     required String gender,
     required String activityLevel,
     required List<Disease> diseases,
+    String ckdStage = 'unknown',
+    String ckdAlbuminuriaStage = 'unknown',
+    String dialysisStatus = 'none',
     required double budget,
   }) {
     state = state.copyWith(
@@ -86,6 +101,9 @@ class HealthOnboardingNotifier extends Notifier<HealthOnboardingState> {
       gender: gender,
       activityLevel: activityLevel,
       selectedDiseases: diseases,
+      ckdStage: ckdStage,
+      ckdAlbuminuriaStage: ckdAlbuminuriaStage,
+      dialysisStatus: dialysisStatus,
       budget: budget,
     );
   }
@@ -156,8 +174,23 @@ class HealthOnboardingNotifier extends Notifier<HealthOnboardingState> {
         height: state.height ?? 170.0,
         notes: serializedNotes,
         gender: state.gender,
+        sexForNutrition: ['male', 'female'].contains(state.gender)
+            ? state.gender
+            : 'unspecified',
         activityLevel: state.activityLevel,
         diseases: state.selectedDiseases.map((d) => d.id).toList(),
+        diseaseProfiles: state.selectedDiseases.map((disease) {
+          final isKidney = disease.slug == 'kidney';
+          return <String, dynamic>{
+            'disease_id': disease.id,
+            if (isKidney) ...{
+              'stage_system': 'KDIGO_2024',
+              'stage_code': state.ckdStage,
+              'secondary_stage_code': state.ckdAlbuminuriaStage,
+              'dialysis_status': state.dialysisStatus,
+            },
+          };
+        }).toList(),
         allergens: state.selectedAllergens.map((a) => a.id).toList(),
       );
 

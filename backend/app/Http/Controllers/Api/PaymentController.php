@@ -73,7 +73,7 @@ class PaymentController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'ตรวจสอบสลิปสำเร็จและส่งคำสั่งซื้อให้ร้านค้าแล้ว',
+            'message' => $payment->status === 'paid' ? 'ร้านค้ายืนยันการชำระเงินแล้ว' : 'ส่งสลิปแล้ว รอร้านค้าตรวจสอบและยืนยัน',
             'data' => $this->resource($payment),
         ]);
     }

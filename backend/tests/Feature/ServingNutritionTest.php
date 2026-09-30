@@ -243,6 +243,37 @@ class ServingNutritionTest extends TestCase
         $this->assertEmpty($result['nutrition_data_warnings']);
     }
 
+    public function test_public_ingredient_nutrition_breakdown_hides_recipe_quantities(): void
+    {
+        $menu = $this->makeMenuWithNutrition('Ingredient Breakdown', 300, 15.0, 45.0, 7.5, 3.0, 150);
+        $ingredient = $this->makeIngredient('Chicken breast');
+        $ingredient->update(['name_th' => 'อกไก่']);
+
+        $this->attachRecipe($menu->food, [[
+            'ingredient_id' => $ingredient->id,
+            'quantity' => 150,
+            'unit' => 'g',
+            'converted_quantity_g' => 150.0,
+            'loss_percent' => 0.0,
+        ]]);
+
+        $response = $this->getJson("/api/menus/{$menu->id}/ingredients-nutrition");
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.available', true)
+            ->assertJsonPath('data.basis', 'per_serving')
+            ->assertJsonPath('data.ingredients.0.name', 'Chicken breast')
+            ->assertJsonPath('data.ingredients.0.name_th', 'อกไก่')
+            ->assertJsonPath('data.ingredients.0.nutrients.0.code', 'energy')
+            ->assertJsonPath('data.ingredients.0.nutrients.0.value', 300);
+
+        $ingredientPayload = $response->json('data.ingredients.0');
+        $this->assertArrayNotHasKey('quantity', $ingredientPayload);
+        $this->assertArrayNotHasKey('input_quantity', $ingredientPayload);
+        $this->assertArrayNotHasKey('converted_quantity_g', $ingredientPayload);
+    }
+
     public function test_nutrition_per_100g_calculated_correctly(): void
     {
         $menu = $this->makeMenuWithNutrition('Per100g Test', 400, 20.0, 50.0, 10.0, 5.0, 500);

@@ -4,6 +4,7 @@ namespace App\Services\Payments;
 
 use App\Models\Payment;
 use App\Models\PaymentVerificationAttempt;
+use App\Services\NotificationService;
 use App\Services\PaymentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
@@ -25,6 +26,12 @@ class SlipPaymentService
 
     public function submit(Payment $payment, UploadedFile $file, int $userId): Payment
     {
+        if ($payment->vendor_id && $payment->payment_method === 'bank_transfer') {
+            return app(VendorPaymentReviewService::class)->submit($payment, $file, $userId);
+        }
+        if ($payment->status !== 'paid' && $payment->payment_method === 'bank_transfer' && ! $payment->vendor_id) {
+            abort(422, 'รายการโอนเข้าบัญชีกลางเดิมไม่รองรับการยืนยันโดยร้านค้า กรุณาติดต่อผู้ดูแลพร้อมสลิปเดิม ไม่ต้องโอนซ้ำ');
+        }
         if ($payment->status === 'paid') {
             return $payment;
         }
@@ -104,14 +111,23 @@ class SlipPaymentService
                     'rejection_reason' => $result['rejection_reason'] ?? null,
                     'provider_payload' => $result['payload'] ?? null,
                 ]);
+                if (! $result['verified']) {
+                    app(NotificationService::class)->slipFailed($locked, $attempt);
+                }
 
                 return $attempt;
             });
         } catch (ValidationException $e) {
-            $attempt->update(['status' => 'rejected']);
+            DB::transaction(function () use ($attempt, $payment) {
+                $attempt->update(['status' => 'rejected']);
+                app(NotificationService::class)->slipFailed($payment, $attempt);
+            });
             throw $e;
         } catch (Throwable $e) {
-            $attempt->update(['status' => 'provider_error', 'rejection_code' => 'PROVIDER_ERROR', 'rejection_reason' => 'บริการตรวจสอบสลิปขัดข้อง กรุณาลองใหม่ ไม่ต้องโอนซ้ำ']);
+            DB::transaction(function () use ($attempt, $payment) {
+                $attempt->update(['status' => 'provider_error', 'rejection_code' => 'PROVIDER_ERROR', 'rejection_reason' => 'บริการตรวจสอบสลิปขัดข้อง กรุณาลองใหม่ ไม่ต้องโอนซ้ำ']);
+                app(NotificationService::class)->slipFailed($payment, $attempt);
+            });
             report($e);
             throw new \RuntimeException('บริการตรวจสอบสลิปขัดข้อง กรุณาลองใหม่ ไม่ต้องโอนซ้ำ');
         }

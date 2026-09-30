@@ -12,13 +12,15 @@ import '../../features/vendor/presentation/widgets/vendor_order_date_range_dialo
 import '../../theme/app_theme.dart';
 
 class VendorOrdersPage extends ConsumerStatefulWidget {
-  const VendorOrdersPage({super.key});
+  final int? initialOrderId;
+  const VendorOrdersPage({super.key, this.initialOrderId});
 
   @override
   ConsumerState<VendorOrdersPage> createState() => _VendorOrdersPageState();
 }
 
 class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
+  int? _notificationOrderId;
   String _filterStatus = 'all';
   String _datePreset = 'all';
   DateTimeRange? _customDateRange;
@@ -28,6 +30,7 @@ class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
   @override
   void initState() {
     super.initState();
+    _notificationOrderId = widget.initialOrderId;
     Future.microtask(() {
       ref.read(vendorAdminProvider.notifier).fetchLiveOrders();
     });
@@ -65,6 +68,11 @@ class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
           ),
         ),
         actions: [
+          if (_notificationOrderId != null)
+            TextButton(
+              onPressed: () => setState(() => _notificationOrderId = null),
+              child: const Text('ดูออเดอร์ทั้งหมด'),
+            ),
           IconButton(
             icon: const Icon(
               Icons.refresh_rounded,
@@ -103,7 +111,15 @@ class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
 
                   // Apply search filter
                   final query = _searchController.text.trim().toLowerCase();
-                  var filtered = dateFiltered;
+                  var filtered = _notificationOrderId == null
+                      ? dateFiltered
+                      : dateFiltered
+                            .where(
+                              (o) =>
+                                  o['id'].toString() ==
+                                  _notificationOrderId.toString(),
+                            )
+                            .toList();
                   if (query.isNotEmpty) {
                     filtered = filtered.where((o) {
                       final orderNum =
@@ -189,6 +205,7 @@ class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
                 child: VendorSearchBar(
                   controller: _searchController,
                   hintText: 'ค้นหาด้วยหมายเลขออเดอร์ หรือ ชื่อลูกค้า...',
+                  borderColor: const Color.fromARGB(255, 0, 0, 0),
                   onChanged: (val) => setState(() {}),
                 ),
               ),
@@ -220,14 +237,14 @@ class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
                 final isSelected = _filterStatus == status['id'];
                 return Padding(
                   padding: const EdgeInsets.only(right: 8.0),
-                  child: FilterChip(
+                  child: ChoiceChip(
                     label: Text(
                       status['label']!,
                       style: TextStyle(
                         fontSize: 12,
                         color: isSelected
                             ? AppTheme.primaryColor
-                            : AppTheme.textMediumGray,
+                            : const Color.fromARGB(255, 0, 0, 0),
                         fontWeight: isSelected
                             ? FontWeight.bold
                             : FontWeight.normal,
@@ -735,16 +752,23 @@ class _VendorOrdersPageState extends ConsumerState<VendorOrdersPage> {
                   if (proof['verification_method'] == 'image_ocr')
                     const Padding(
                       padding: EdgeInsets.only(bottom: 12),
-                      child: Text('ตรวจข้อมูลจากรูปสลิปเท่านั้น กรุณาตรวจเงินเข้าบัญชีของร้าน',
-                        style: TextStyle(color: Color(0xFF92400E))),
+                      child: Text(
+                        'ตรวจข้อมูลจากรูปสลิปเท่านั้น กรุณาตรวจเงินเข้าบัญชีของร้าน',
+                        style: TextStyle(color: Color(0xFF92400E)),
+                      ),
                     ),
                   _paymentProofRow(
-                    proof['payment_scope'] == 'central' ? 'ยอดโอนรวมเข้าระบบ' : 'ยอดที่ตรวจพบ',
+                    proof['payment_scope'] == 'central'
+                        ? 'ยอดโอนรวมเข้าระบบ'
+                        : 'ยอดที่ตรวจพบ',
                     '฿${proof['amount'] ?? '-'}',
                     valueColor: AppTheme.primaryColor,
                   ),
                   if (proof['payment_scope'] == 'central')
-                    _paymentProofRow('ยอดออเดอร์ของร้านนี้', '฿${proof['order_amount'] ?? '-'}'),
+                    _paymentProofRow(
+                      'ยอดออเดอร์ของร้านนี้',
+                      '฿${proof['order_amount'] ?? '-'}',
+                    ),
                   _paymentProofRow(
                     'วันเวลาที่โอน',
                     _formatPaymentDate(proof['transferred_at']),

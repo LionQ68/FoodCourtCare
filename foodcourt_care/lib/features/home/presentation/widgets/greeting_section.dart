@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../profile/presentation/widgets/notification_bell.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../theme/app_theme.dart';
@@ -125,44 +126,7 @@ class GreetingSection extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Semantics(
-                button: true,
-                label: 'ปุ่มเปิดการแจ้งเตือน',
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: AppTheme.softShadow,
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: onNotificationTap,
-                      borderRadius: BorderRadius.circular(24),
-                      child: const Padding(
-                        padding: EdgeInsets.all(10.0),
-                        child: Stack(
-                          children: [
-                            Icon(
-                              Icons.notifications_none_outlined,
-                              color: AppTheme.textDarkGray,
-                              size: 24,
-                            ),
-                            Positioned(
-                              top: 2,
-                              right: 2,
-                              child: CircleAvatar(
-                                radius: 4.5,
-                                backgroundColor: AppTheme.primaryColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              const NotificationBell(),
             ],
           ),
         ],

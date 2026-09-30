@@ -28,7 +28,11 @@ class VendorKitchenController extends Controller
         $vendor = $this->getVendor($request);
         $query = KitchenTicket::query()
             ->where('vendor_id', $vendor->id)
-            ->with(['items.vendorMenu', 'vendor', 'order']);
+            ->where(function ($query) {
+                $query->where('status', '!=', 'served')
+                    ->orWhereDate('served_at', now()->toDateString());
+            })
+            ->with(['items.vendorMenu', 'vendor', 'order.queue']);
 
         if ($request->has('status')) {
             $query->where('status', $request->validated('status'));
@@ -46,7 +50,7 @@ class VendorKitchenController extends Controller
         $query = KitchenTicket::query()
             ->where('vendor_id', $vendor->id)
             ->whereIn('status', ['pending', 'accepted', 'cooking', 'ready'])
-            ->with(['items.vendorMenu', 'vendor', 'order']);
+            ->with(['items.vendorMenu', 'vendor', 'order.queue']);
 
         if ($request->has('priority')) {
             $query->where('priority', $request->validated('priority'));
@@ -61,7 +65,7 @@ class VendorKitchenController extends Controller
         $query = KitchenTicket::query()
             ->where('vendor_id', $vendor->id)
             ->whereIn('status', ['served', 'cancelled'])
-            ->with(['items.vendorMenu', 'vendor', 'order']);
+            ->with(['items.vendorMenu', 'vendor', 'order.queue']);
 
         if ($request->has('priority')) {
             $query->where('priority', $request->validated('priority'));

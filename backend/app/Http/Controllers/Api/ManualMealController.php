@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ManualMeal;
 use App\Models\Menu;
 use App\Services\ManualMealMenuSearchService;
+use App\Services\NutritionService;
 use App\Support\ImagePathNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -26,6 +27,15 @@ class ManualMealController extends Controller
                 return null;
             }
             $result[$key] = (float) $nutrition->$field;
+        }
+
+        $calculation = app(NutritionService::class)->calculateMenuNutrition(
+            (int) $menu->food_id,
+            (int) $menu->vendor_id
+        );
+        if ($calculation !== null) {
+            $result['nutrient_values'] = $calculation['nutrient_values'] ?? [];
+            $result['calculation_status'] = $calculation['status'] ?? null;
         }
 
         return $result;

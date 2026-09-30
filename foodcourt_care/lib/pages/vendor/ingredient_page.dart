@@ -6,6 +6,7 @@ import '../../features/vendor/presentation/widgets/ingredient_card.dart';
 import '../../features/vendor/presentation/widgets/ingredient_search_bar.dart';
 import '../../features/vendor/presentation/widgets/ingredient_filter_chip.dart';
 import '../../features/vendor/presentation/widgets/ingredient_dialog.dart';
+import '../../features/vendor/presentation/widgets/ingredient_nutrition_dialog.dart';
 import '../../theme/app_theme.dart';
 
 class IngredientPage extends ConsumerStatefulWidget {
@@ -16,6 +17,13 @@ class IngredientPage extends ConsumerStatefulWidget {
 }
 
 class _IngredientPageState extends ConsumerState<IngredientPage> {
+  void _openNutritionDialog(IngredientModel ingredient) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => IngredientNutritionDialog(ingredient: ingredient),
+    );
+  }
+
   void _openAddEditDialog(IngredientModel? ingredient) {
     final state = ref.read(ingredientProvider);
     showDialog(
@@ -317,6 +325,8 @@ class _IngredientPageState extends ConsumerState<IngredientPage> {
                                   width: cardWidth,
                                   child: IngredientCard(
                                     ingredient: ingredient,
+                                    onViewNutrition: () =>
+                                        _openNutritionDialog(ingredient),
                                     onEdit: () =>
                                         _openAddEditDialog(ingredient),
                                     onDelete: () => _confirmDelete(ingredient),

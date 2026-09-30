@@ -88,7 +88,7 @@ class VendorMenuImageTest extends TestCase
             ->assertJsonPath('data.name', 'Pad Thai');
 
         $this->assertStringStartsWith('menus/', $response->json('data.image'));
-        $this->assertStringStartsWith('http://localhost/storage/menus/', $response->json('data.image_url'));
+        $this->assertStringStartsWith('http://localhost/api/media/menus/', $response->json('data.image_url'));
         $this->assertSame($response->json('data.image_url'), $response->json('data.thumbnail'));
 
         $menu = Menu::first();

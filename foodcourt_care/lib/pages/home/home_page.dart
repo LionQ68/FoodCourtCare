@@ -320,7 +320,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                                     size: 22,
                                   ),
                                 ),
-                                if (unreadNotifsCount > 0)
+                                if ((unreadNotifsCount.value ?? 0) > 0)
                                   Positioned(
                                     top: -2,
                                     right: -2,
@@ -336,7 +336,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                                       ),
                                       alignment: Alignment.center,
                                       child: Text(
-                                        unreadNotifsCount.toString(),
+                                        (unreadNotifsCount.value ?? 0).toString(),
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 9,

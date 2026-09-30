@@ -10,6 +10,8 @@ use App\Models\FoodVersion;
 use App\Models\HealthProfile;
 use App\Models\Ingredient;
 use App\Models\IngredientCategory;
+use App\Models\IngredientNutrientValue;
+use App\Models\NutrientDefinition;
 use App\Models\Nutrition;
 use App\Models\NutritionSource;
 use App\Models\Recipe;
@@ -401,6 +403,15 @@ class HomeRecommendationGroupsTest extends TestCase
             4,
             450
         );
+        $ingredientId = $menu->food->activeRecipe->ingredients->first()->ingredient_id;
+        IngredientNutrientValue::query()->create([
+            'ingredient_id' => $ingredientId,
+            'nutrient_definition_id' => NutrientDefinition::query()
+                ->where('code', 'calcium')
+                ->value('id'),
+            'value' => 50,
+            'status' => 'available',
+        ]);
 
         $res = $this->actingAs($this->member)->postJson(
             "/api/menus/{$menu->id}/nutrition-impact",
@@ -413,6 +424,9 @@ class HomeRecommendationGroupsTest extends TestCase
             ->assertJsonPath('today.calories', 0)
             ->assertJsonPath('menu_nutrition.calories', 800)
             ->assertJsonPath('menu_nutrition.protein', 40)
+            ->assertJsonCount(26, 'menu_nutrient_values')
+            ->assertJsonPath('menu_nutrient_values.6.code', 'calcium')
+            ->assertJsonPath('menu_nutrient_values.6.value', 100)
             ->assertJsonPath('after_menu.calories', 800)
             ->assertJsonPath('remaining_after.calories', 1707)
             ->assertJsonPath('profile_complete', true)
@@ -472,6 +486,66 @@ class HomeRecommendationGroupsTest extends TestCase
             ->assertJsonPath('health_assessment.cautions', []);
     }
 
+    public function test_menu_nutrition_impact_detects_new_tree_nut_allergen_from_ingredient(): void
+    {
+        $treeNut = Allergen::query()->firstOrCreate(['slug' => 'tree-nut'], [
+            'name' => 'ถั่วเปลือกแข็ง (Tree Nuts)',
+            'slug' => 'tree-nut',
+            'description' => 'Tree nuts',
+        ]);
+        $this->member->allergens()->attach($treeNut->id);
+        $menu = $this->createMenu('Almond Salad');
+        $menu->food->activeRecipe->ingredients->first()->ingredient->update([
+            'name' => 'Almond, raw',
+            'name_th' => 'อัลมอนด์ดิบ',
+        ]);
+
+        $res = $this->actingAs($this->member)->postJson(
+            "/api/menus/{$menu->id}/nutrition-impact",
+            ['quantity' => 1]
+        );
+
+        $res->assertOk()
+            ->assertJsonPath('health_assessment.status', 'conflict')
+            ->assertJsonPath(
+                'health_assessment.allergy_conflicts.0',
+                'ถั่วเปลือกแข็ง (Tree Nuts)'
+            );
+    }
+
+    public function test_disease_without_automatic_rule_is_a_caution_not_a_false_conflict(): void
+    {
+        $anemia = Disease::query()->firstOrCreate(['slug' => 'anemia'], [
+            'name' => 'ภาวะโลหิตจาง (Anemia)',
+            'slug' => 'anemia',
+            'description' => 'Profile tracking only',
+        ]);
+        $this->member->diseases()->attach($anemia->id);
+        $menu = $this->createMenu('Balanced Rice');
+
+        $res = $this->actingAs($this->member)->postJson(
+            "/api/menus/{$menu->id}/nutrition-impact",
+            ['quantity' => 1]
+        );
+
+        $res->assertOk()
+            ->assertJsonPath('health_assessment.status', 'caution')
+            ->assertJsonPath('health_assessment.disease_conflicts', [])
+            ->assertJsonFragment([
+                'cautions' => [
+                    'ยังไม่มีเกณฑ์คัดกรองเมนูอัตโนมัติสำหรับ ภาวะโลหิตจาง (Anemia); โปรดใช้คำแนะนำของแพทย์หรือนักกำหนดอาหาร',
+                ],
+            ]);
+
+        $recommendations = $this->actingAs($this->member)
+            ->getJson('/api/recommendations/home');
+        $recommendations->assertOk()
+            ->assertJsonPath(
+                'data.meals.0.reason',
+                'มีโรคประจำตัวที่ยังไม่มีเกณฑ์คัดกรองเมนูอัตโนมัติ'
+            );
+    }
+
     public function test_menu_nutrition_impact_returns_disease_conflict(): void
     {
         $diabetes = Disease::query()->create([
@@ -498,6 +572,12 @@ class HomeRecommendationGroupsTest extends TestCase
 
         $res->assertOk()
             ->assertJsonPath('health_assessment.status', 'conflict')
-            ->assertJsonPath('health_assessment.disease_conflicts.0', 'โรคเบาหวาน');
+            ->assertJsonPath('health_assessment.disease_conflicts.0', 'โรคเบาหวาน')
+            ->assertJsonPath('health_assessment.disease_conflict_details.0.disease', 'โรคเบาหวาน')
+            ->assertJsonPath('health_assessment.disease_conflict_details.0.disease_slug', 'diabetes')
+            ->assertJsonPath(
+                'health_assessment.disease_conflict_details.0.reasons.0',
+                'น้ำตาล 12 กรัม/จาน สูงกว่าเกณฑ์ไม่เกิน 8 กรัม/จาน'
+            );
     }
 }

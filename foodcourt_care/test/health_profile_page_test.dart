@@ -53,8 +53,8 @@ void main() {
     expect(find.text('กิจกรรมเบา 1–3 วัน/สัปดาห์'), findsOneWidget);
     expect(find.text('โรคเบาหวาน'), findsOneWidget);
     expect(find.text('กุ้ง'), findsOneWidget);
-    expect(find.text('งบประมาณอาหารรายวัน'), findsOneWidget);
-    expect(find.text('100 บาท'), findsOneWidget);
+    expect(find.text('งบประมาณอาหารรายวัน'), findsNothing);
+    expect(find.text('100 บาท'), findsNothing);
     expect(find.text('สร้างกล้ามเนื้อ'), findsOneWidget);
     expect(find.text('ไม่ใส่กระเทียม'), findsOneWidget);
     expect(tester.takeException(), isNull);

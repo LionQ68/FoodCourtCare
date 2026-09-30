@@ -5,6 +5,7 @@ import '../../../../core/config/app_config.dart';
 import '../../../../core/utils/image_path_resolver.dart';
 import '../../../../theme/app_theme.dart';
 import '../../domain/models/order_model.dart';
+import '../order_review_route.dart';
 import '../providers/orders_provider.dart';
 import '../widgets/order_status_chip.dart';
 
@@ -146,6 +147,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     final menuNames = order.items
         .map((item) => '${item.menuName} ×${item.quantity}')
         .join(', ');
+    final reviewRoute = orderReviewVendorRoute(order);
 
     return GestureDetector(
       onTap: () => context.push('/order/${order.id}'),
@@ -218,7 +220,29 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             const SizedBox(width: 8),
 
             // Status chip
-            OrderStatusChip(status: order.status),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                OrderStatusChip(status: order.status),
+                if (order.status.toLowerCase() == 'completed') ...[
+                  const SizedBox(height: 6),
+                  TextButton.icon(
+                    onPressed: reviewRoute == null
+                        ? null
+                        : () => context.push(reviewRoute),
+                    icon: const Icon(Icons.star_rounded, size: 17),
+                    label: Text(
+                      order.review == null ? 'ให้คะแนน' : 'แก้ไขคะแนน',
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFF59E0B),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ],
         ),
       ),

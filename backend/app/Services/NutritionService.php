@@ -48,6 +48,7 @@ class NutritionService
         $healthGoal = $goalCalculation['health_goal'];
         $appliedConditions = $goalCalculation['applied_conditions'];
         $warnings = $goalCalculation['warnings'];
+        $goalDetails = $goalCalculation['goal_details'] ?? [];
 
         $goalEnergy = $goal['energy'];
         $goalProtein = $goal['protein'];
@@ -69,6 +70,9 @@ class NutritionService
         $consumedFat = 0;
         $consumedSugar = 0;
         $consumedSodium = 0;
+        $nutrientTotals = [];
+        $nutrientAvailableItems = [];
+        $totalNutritionItems = 0;
 
         $meals = [];
 
@@ -98,6 +102,13 @@ class NutritionService
                 $qty = $item->quantity;
 
                 if ($nutrition) {
+                    $totalNutritionItems++;
+                    $this->accumulateFlexibleNutrients(
+                        $nutrition,
+                        (float) $qty,
+                        $nutrientTotals,
+                        $nutrientAvailableItems
+                    );
                     $itemEnergy = (int) (($nutrition['calories'] ?? 0) * $qty);
                     $itemProtein = (float) (($nutrition['protein'] ?? 0) * $qty);
                     $itemCarbs = (float) (($nutrition['carbs'] ?? 0) * $qty);
@@ -132,6 +143,13 @@ class NutritionService
 
         foreach (ManualMeal::where('user_id', $user->id)->where('eaten_on', Carbon::today()->toDateString())->get() as $meal) {
             $totals = $meal->totals();
+            $totalNutritionItems++;
+            $this->accumulateFlexibleNutrients(
+                $meal->nutrition_snapshot,
+                (float) $meal->quantity,
+                $nutrientTotals,
+                $nutrientAvailableItems
+            );
             $consumedEnergy += $totals['energy'];
             $consumedProtein += $totals['protein'];
             $consumedCarbs += $totals['carbohydrate'];
@@ -154,6 +172,39 @@ class NutritionService
             'sugar' => round($consumedSugar, 1),
             'sodium' => (int) round($consumedSodium),
         ];
+
+        $nutrients = collect($goalDetails)->map(function (array $detail) use (
+            $nutrientTotals,
+            $nutrientAvailableItems,
+            $totalNutritionItems,
+            $additionalNutrients
+        ) {
+            $code = $detail['code'];
+            $additionalKey = match ($code) {
+                'energy' => 'calories',
+                'carbohydrate' => 'carbohydrate',
+                default => $code,
+            };
+            $availableItems = $nutrientAvailableItems[$code] ?? 0;
+            $consumed = $availableItems > 0 ? ($nutrientTotals[$code] ?? 0.0) : null;
+            if ($additionalNutrients !== null && isset($additionalNutrients[$additionalKey])) {
+                $consumed = ($consumed ?? 0) + (float) $additionalNutrients[$additionalKey];
+                $availableItems++;
+            }
+
+            $dataStatus = match (true) {
+                $totalNutritionItems === 0 && $additionalNutrients === null => 'no_intake',
+                $availableItems === 0 => 'not_analysed',
+                $availableItems < $totalNutritionItems => 'partial',
+                default => 'available',
+            };
+
+            return [
+                ...$detail,
+                'consumed' => $consumed === null ? null : round($consumed, 2),
+                'data_status' => $dataStatus,
+            ];
+        })->values()->all();
 
         // Mapped values for Preview evaluation
         $evalCalories = $today['energy'];
@@ -226,6 +277,9 @@ class NutritionService
             'health_goal' => $healthGoal,
             'applied_conditions' => $appliedConditions,
             'warnings' => $warnings,
+            'nutrients' => $nutrients,
+            'energy_calculation' => $goalCalculation['energy_calculation'] ?? null,
+            'reference_sources' => $goalCalculation['reference_sources'] ?? [],
             'remaining' => $remaining,
             'water' => $water,
             'nutrition_score' => $nutritionScore,
@@ -247,6 +301,10 @@ class NutritionService
                         'id' => $disease->id,
                         'name' => $disease->name,
                         'slug' => $disease->slug,
+                        'stage_system' => $disease->pivot?->stage_system,
+                        'stage_code' => $disease->pivot?->stage_code,
+                        'secondary_stage_code' => $disease->pivot?->secondary_stage_code,
+                        'dialysis_status' => $disease->pivot?->dialysis_status,
                     ])
                     ->values()
                     ->all(),
@@ -267,6 +325,45 @@ class NutritionService
             'health_insights' => $healthInsights,
             'risk_assessment' => $riskAssessment,
         ];
+    }
+
+    /**
+     * Add one immutable meal snapshot to the flexible 26-nutrient totals.
+     * Missing nutrient values stay missing; they are never silently converted
+     * to zero. Legacy six-value snapshots remain readable.
+     */
+    private function accumulateFlexibleNutrients(
+        array $snapshot,
+        float $quantity,
+        array &$totals,
+        array &$availableItems
+    ): void {
+        $values = [];
+        foreach (($snapshot['nutrient_values'] ?? []) as $item) {
+            $code = (string) ($item['code'] ?? '');
+            if ($code !== '' && is_numeric($item['value'] ?? null)) {
+                $values[$code] = (float) $item['value'];
+            }
+        }
+
+        $legacy = [
+            'energy' => $snapshot['calories'] ?? $snapshot['energy'] ?? null,
+            'protein' => $snapshot['protein'] ?? null,
+            'carbohydrate' => $snapshot['carbs'] ?? $snapshot['carbohydrate'] ?? null,
+            'fat' => $snapshot['fat'] ?? null,
+            'sugar' => $snapshot['sugar'] ?? null,
+            'sodium' => $snapshot['sodium'] ?? null,
+        ];
+        foreach ($legacy as $code => $value) {
+            if (! isset($values[$code]) && is_numeric($value)) {
+                $values[$code] = (float) $value;
+            }
+        }
+
+        foreach ($values as $code => $value) {
+            $totals[$code] = ($totals[$code] ?? 0.0) + ($value * $quantity);
+            $availableItems[$code] = ($availableItems[$code] ?? 0) + 1;
+        }
     }
 
     /**
@@ -725,8 +822,8 @@ class NutritionService
         return array_values(array_unique($recommendations));
     }
 
-    /** Recalculate through the same authoritative path used by preview and writes. */
-    public function recalculateMenuNutrition(int $foodId, ?int $vendorId = null): ?array
+    /** Calculate a saved menu recipe without creating a new snapshot. */
+    public function calculateMenuNutrition(int $foodId, ?int $vendorId = null): ?array
     {
         $food = Food::query()->with('activeRecipe.ingredients')->find($foodId);
         if (! $food?->activeRecipe) {
@@ -747,7 +844,8 @@ class NutritionService
             && $food->activeRecipe->cooked_batch_weight_g !== null
                 ? (float) $food->activeRecipe->cooked_batch_weight_g
                 : null;
-        $calculation = [
+
+        return [
             'recipe_type' => $food->activeRecipe->recipe_type,
             'yield_servings' => $yieldServings,
             'cooked_batch_weight_g' => $cookedBatchWeightG,
@@ -758,6 +856,16 @@ class NutritionService
                 $cookedBatchWeightG
             ),
         ];
+    }
+
+    /** Recalculate through the same authoritative path used by preview and writes. */
+    public function recalculateMenuNutrition(int $foodId, ?int $vendorId = null): ?array
+    {
+        $calculation = $this->calculateMenuNutrition($foodId, $vendorId);
+        if ($calculation === null) {
+            return null;
+        }
+
         $this->writeRecipeSnapshot($foodId, $calculation);
 
         return $calculation;

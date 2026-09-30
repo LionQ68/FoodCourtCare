@@ -39,7 +39,16 @@ class User extends Authenticatable
 
     public function diseases()
     {
-        return $this->belongsToMany(Disease::class, 'user_diseases')->withPivot('severity')->withTimestamps();
+        return $this->belongsToMany(Disease::class, 'user_diseases')->withPivot([
+            'severity',
+            'stage_system',
+            'stage_code',
+            'secondary_stage_code',
+            'dialysis_status',
+            'clinician_confirmed',
+            'clinical_metadata',
+            'verified_at',
+        ])->withTimestamps();
     }
 
     public function allergens()
@@ -67,6 +76,11 @@ class User extends Authenticatable
         return $this->hasMany(Favorite::class);
     }
 
+    public function favoriteVendors()
+    {
+        return $this->hasMany(FavoriteVendor::class);
+    }
+
     public function reviews()
     {
         return $this->hasMany(Review::class);
@@ -75,6 +89,11 @@ class User extends Authenticatable
     public function notifications()
     {
         return $this->hasMany(Notification::class);
+    }
+
+    public function adminAnnouncements()
+    {
+        return $this->hasMany(AdminAnnouncement::class, 'admin_id');
     }
 
     public function recommendations()

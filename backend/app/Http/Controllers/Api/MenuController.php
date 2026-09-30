@@ -112,6 +112,75 @@ class MenuController extends Controller
         return new NutritionResource($menu->nutrition);
     }
 
+    public function ingredientNutrition(Menu $menu, NutritionService $nutritionService)
+    {
+        abort_unless(($menu->approval_status ?? 'approved') === 'approved', 404);
+
+        $calculation = $nutritionService->calculateMenuNutrition(
+            (int) $menu->food_id,
+            (int) $menu->vendor_id,
+        );
+
+        if ($calculation === null) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'menu_id' => $menu->id,
+                    'available' => false,
+                    'ingredients' => [],
+                ],
+            ]);
+        }
+
+        $servings = max(1, (int) ($calculation['yield_servings'] ?? 1));
+        $ingredients = collect($calculation['ingredient_contributions'] ?? [])
+            ->map(function (array $ingredient) use ($servings) {
+                $nutrients = collect($ingredient['nutrient_values'] ?? [])
+                    ->filter(function (array $nutrient) {
+                        $value = $nutrient['value'] ?? null;
+
+                        return is_numeric($value)
+                            && (float) $value > 0
+                            && ($nutrient['status'] ?? 'not_analysed') !== 'not_analysed';
+                    })
+                    ->map(function (array $nutrient) use ($servings) {
+                        return [
+                            'code' => $nutrient['code'],
+                            'name' => $nutrient['name'],
+                            'name_th' => $nutrient['name_th'],
+                            'unit' => $nutrient['unit'],
+                            'value' => round((float) $nutrient['value'] / $servings, 4),
+                            'status' => $nutrient['status'] ?? 'available',
+                        ];
+                    })
+                    ->values()
+                    ->all();
+
+                return [
+                    'ingredient_id' => $ingredient['ingredient_id'],
+                    'name' => $ingredient['name'],
+                    'name_th' => $ingredient['name_th'],
+                    'display_name' => $ingredient['display_name'],
+                    'nutrition_source' => $ingredient['nutrition_source'],
+                    'nutrients' => $nutrients,
+                ];
+            })
+            ->values()
+            ->all();
+        $hasNutrition = collect($ingredients)
+            ->contains(fn (array $ingredient) => $ingredient['nutrients'] !== []);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'menu_id' => $menu->id,
+                'available' => $hasNutrition,
+                'basis' => 'per_serving',
+                'ingredients' => $ingredients,
+            ],
+        ]);
+    }
+
     public function nutritionImpact(
         Request $request,
         Menu $menu,
@@ -144,7 +213,14 @@ class MenuController extends Controller
             $request->user(),
             $menu
         );
-        $cautions = $allergenConflictService->getWarningsForMenu($request->user(), $menu);
+        $diseaseConflictDetails = $healthRankingService->getDiseaseConflictDetailsForMenu(
+            $request->user(),
+            $menu
+        );
+        $cautions = array_values(array_unique(array_merge(
+            $allergenConflictService->getWarningsForMenu($request->user(), $menu),
+            $healthRankingService->getDiseaseScreeningCautions($request->user())
+        )));
 
         $status = ($allergyConflicts !== [] || $diseaseConflicts !== [])
             ? 'conflict'
@@ -160,6 +236,7 @@ class MenuController extends Controller
                     'status' => $status,
                     'allergy_conflicts' => $allergyConflicts,
                     'disease_conflicts' => $diseaseConflicts,
+                    'disease_conflict_details' => $diseaseConflictDetails,
                     'cautions' => $cautions,
                 ],
             ]);
@@ -171,6 +248,28 @@ class MenuController extends Controller
                 ? (int) round((float) $value * $quantity)
                 : round((float) $value * $quantity, 1);
         }
+
+        $recipeCalculation = $nutritionService->calculateMenuNutrition(
+            (int) $menu->food_id,
+            (int) $menu->vendor_id,
+        );
+        $menuNutrientValues = collect($recipeCalculation['nutrient_values'] ?? [])
+            ->map(function (array $nutrient) use ($quantity) {
+                $value = $nutrient['value'] ?? null;
+
+                return [
+                    'code' => $nutrient['code'],
+                    'name' => $nutrient['name'],
+                    'name_th' => $nutrient['name_th'],
+                    'unit' => $nutrient['unit'],
+                    'value' => is_numeric($value)
+                        ? round((float) $value * $quantity, 4)
+                        : null,
+                    'status' => $nutrient['status'] ?? 'not_analysed',
+                ];
+            })
+            ->values()
+            ->all();
 
         $data = $nutritionService->getNutritionData(
             $request->user(),
@@ -218,6 +317,7 @@ class MenuController extends Controller
                 'sodium' => $today['sodium'],
             ],
             'menu_nutrition' => $menuNutrition,
+            'menu_nutrient_values' => $menuNutrientValues,
             'after_menu' => $afterMenu,
             'goal' => [
                 'calories' => $goal['energy'],
@@ -236,6 +336,7 @@ class MenuController extends Controller
                 'status' => $status,
                 'allergy_conflicts' => $allergyConflicts,
                 'disease_conflicts' => $diseaseConflicts,
+                'disease_conflict_details' => $diseaseConflictDetails,
                 'cautions' => $cautions,
             ],
         ]);
@@ -264,6 +365,40 @@ class MenuController extends Controller
         $menu->delete();
 
         return response()->noContent();
+    }
+
+    public function trash(Request $request)
+    {
+        abort_if($request->user()?->role?->slug === 'admin', 403);
+
+        $menus = Menu::onlyTrashed()
+            ->where('vendor_id', $this->vendorId($request))
+            ->with([
+                'vendor', 'food.category', 'food.nutrition',
+                'food.activeRecipe.ingredients.ingredient.category', 'tasteTags', 'allergens',
+            ])
+            ->latest('deleted_at')
+            ->paginate();
+
+        return MenuResource::collection($menus);
+    }
+
+    public function restore(Request $request, int $id)
+    {
+        abort_if($request->user()?->role?->slug === 'admin', 403);
+
+        $menu = Menu::onlyTrashed()
+            ->where('vendor_id', $this->vendorId($request))
+            ->findOrFail($id);
+
+        $menu->restore();
+        // A restored menu must be reviewed by the vendor before it is sold again.
+        $menu->forceFill(['is_available' => false])->save();
+
+        return new MenuResource($menu->load([
+            'vendor', 'food.category', 'food.nutrition',
+            'food.activeRecipe.ingredients.ingredient.category', 'tasteTags', 'allergens',
+        ]));
     }
 
     private function vendorId(Request $request): int

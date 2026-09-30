@@ -74,7 +74,6 @@ class HealthProfilePage extends ConsumerWidget {
           }
 
           // Parse notes JSON values
-          double budget = 200.0;
           List<int> diseaseIds = [];
           List<int> allergenIds = [];
           String healthGoal = 'เพื่อสุขภาพที่ดี';
@@ -84,11 +83,6 @@ class HealthProfilePage extends ConsumerWidget {
           try {
             final notesStr = profile['notes'] as String? ?? '{}';
             final notesMap = jsonDecode(notesStr) as Map<String, dynamic>;
-            if (notesMap.containsKey('budget')) {
-              budget =
-                  double.tryParse(notesMap['budget']?.toString() ?? '200.0') ??
-                  200.0;
-            }
             if (notesMap.containsKey('diseases')) {
               diseaseIds = List<int>.from(notesMap['diseases'] as List? ?? []);
             }
@@ -267,7 +261,7 @@ class HealthProfilePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // 4. Budget & Goal Card
+                // 4. Goal and dietary preferences card
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -277,14 +271,6 @@ class HealthProfilePage extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      _buildSummaryRow(
-                        icon: Icons.monetization_on_rounded,
-                        iconColor: AppTheme.primaryColor,
-                        label: 'งบประมาณอาหารรายวัน',
-                        value: '${budget.toStringAsFixed(0)} บาท',
-                        valueColor: AppTheme.primaryColor,
-                      ),
-                      const Divider(height: 24, color: Color(0xFFF3F4F6)),
                       _buildSummaryRow(
                         icon: Icons.flag_rounded,
                         iconColor: Colors.blue,

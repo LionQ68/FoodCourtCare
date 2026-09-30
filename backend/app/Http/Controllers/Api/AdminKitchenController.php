@@ -18,7 +18,7 @@ class AdminKitchenController extends Controller
 
     public function index(KitchenListRequest $request)
     {
-        $query = KitchenTicket::query()->with(['items.vendorMenu', 'vendor', 'order']);
+        $query = KitchenTicket::query()->with(['items.vendorMenu', 'vendor', 'order.queue']);
 
         if ($request->has('status')) {
             $query->where('status', $request->validated('status'));
@@ -32,7 +32,7 @@ class AdminKitchenController extends Controller
 
     public function show(int $id)
     {
-        $ticket = KitchenTicket::query()->with(['items.vendorMenu', 'vendor', 'order'])->findOrFail($id);
+        $ticket = KitchenTicket::query()->with(['items.vendorMenu', 'vendor', 'order.queue'])->findOrFail($id);
 
         return new KitchenTicketResource($ticket);
     }
@@ -45,7 +45,7 @@ class AdminKitchenController extends Controller
                 $ticket->update(['notes' => $request->validated('notes')]);
             }
 
-            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order']));
+            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order.queue']));
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -59,7 +59,7 @@ class AdminKitchenController extends Controller
                 $ticket->update(['notes' => $request->validated('notes')]);
             }
 
-            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order']));
+            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order.queue']));
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -73,7 +73,7 @@ class AdminKitchenController extends Controller
                 $ticket->update(['notes' => $request->validated('notes')]);
             }
 
-            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order']));
+            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order.queue']));
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -87,7 +87,7 @@ class AdminKitchenController extends Controller
                 $ticket->update(['notes' => $request->validated('notes')]);
             }
 
-            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order']));
+            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order.queue']));
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -101,7 +101,7 @@ class AdminKitchenController extends Controller
                 $ticket->update(['notes' => $request->validated('notes')]);
             }
 
-            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order']));
+            return new KitchenTicketResource($ticket->load(['items.vendorMenu', 'vendor', 'order.queue']));
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

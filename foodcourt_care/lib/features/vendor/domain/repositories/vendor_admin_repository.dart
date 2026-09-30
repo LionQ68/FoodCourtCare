@@ -1,4 +1,5 @@
 import '../models/vendor_profile.dart';
+import '../models/vendor.dart';
 
 abstract class VendorAdminRepository {
   Future<Map<String, dynamic>> getDashboardStats();
@@ -12,11 +13,18 @@ abstract class VendorAdminRepository {
   Future<Map<String, dynamic>> getOrderPaymentProof(int orderId);
   Future<List<int>> getOrderPaymentSlip(int orderId);
 
+  // Review Management
+  Future<VendorReviews> getReviews();
+  Future<void> saveReviewResponse(int reviewId, String response);
+  Future<void> deleteReviewResponse(int reviewId);
+
   // Menu Management
   Future<List<Map<String, dynamic>>> getMenus();
+  Future<List<Map<String, dynamic>>> getDeletedMenus();
   Future<Map<String, dynamic>> createMenu(Map<String, dynamic> data);
   Future<Map<String, dynamic>> updateMenu(int id, Map<String, dynamic> data);
   Future<void> deleteMenu(int id);
+  Future<void> restoreMenu(int id);
 
   // Option Groups & Options
   Future<List<Map<String, dynamic>>> getOptionGroups();

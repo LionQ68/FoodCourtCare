@@ -24,7 +24,8 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
 
     public function getPaginatedForVendor(int $vendorId, array $filters)
     {
-        $query = $this->model->newQuery()->with(['category', 'aliases']);
+        $query = $this->model->newQuery()
+            ->with($this->relations());
 
         // Filter: see both global (vendor_id = null) and their own (vendor_id = vendorId)
         $query->where(function ($q) use ($vendorId) {
@@ -38,7 +39,7 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
     public function getPaginatedGlobal(array $filters)
     {
         $query = $this->model->newQuery()
-            ->with(['category', 'aliases'])
+            ->with($this->relations())
             ->whereNull('vendor_id');
 
         return $this->applyFilters($query, $filters)->paginate($this->perPage($filters));
@@ -47,7 +48,7 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
     public function findVisibleToVendor(int $id, int $vendorId): ?Ingredient
     {
         return $this->model->newQuery()
-            ->with(['category', 'aliases'])
+            ->with($this->relations())
             ->whereKey($id)
             ->where(function ($query) use ($vendorId) {
                 $query->whereNull('vendor_id')->orWhere('vendor_id', $vendorId);
@@ -58,7 +59,7 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
     public function findGlobal(int $id): ?Ingredient
     {
         return $this->model->newQuery()
-            ->with(['category', 'aliases'])
+            ->with($this->relations())
             ->whereKey($id)
             ->whereNull('vendor_id')
             ->first();
@@ -68,7 +69,7 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
     {
         $normalizedName = mb_strtolower(trim($name), 'UTF-8');
         $baseQuery = fn () => $this->model->newQuery()
-            ->with(['category', 'aliases'])
+            ->with($this->relations())
             ->whereNull('vendor_id')
             ->where('is_active', true);
 
@@ -131,5 +132,10 @@ class IngredientRepository extends BaseRepository implements IngredientRepositor
     private function perPage(array $filters): int
     {
         return min(max((int) ($filters['per_page'] ?? 10), 1), 100);
+    }
+
+    private function relations(): array
+    {
+        return ['category', 'aliases', 'primarySourceReference.source', 'nutrientValues.definition'];
     }
 }

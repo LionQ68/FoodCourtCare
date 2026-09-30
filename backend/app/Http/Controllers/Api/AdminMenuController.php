@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\MenuResource;
 use App\Models\Menu;
+use App\Services\ApprovalNotificationService;
 use App\Services\MenuService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class AdminMenuController extends Controller
@@ -90,7 +92,7 @@ class AdminMenuController extends Controller
             'status' => ['required', Rule::in(['pending', 'approved', 'rejected'])],
         ]);
 
-        $menu = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $id) {
+        $menu = DB::transaction(function () use ($validated, $id) {
             $menu = Menu::query()->lockForUpdate()->findOrFail($id);
             $previous = $menu->approval_status;
             $menu->approval_status = $validated['status'];
@@ -98,6 +100,10 @@ class AdminMenuController extends Controller
                 $menu->is_available = $menu->status === 'active';
             }
             $menu->save();
+            if ($previous !== $validated['status']) {
+                app(ApprovalNotificationService::class)->notify($menu, $validated['status']);
+            }
+
             return $menu;
         });
 

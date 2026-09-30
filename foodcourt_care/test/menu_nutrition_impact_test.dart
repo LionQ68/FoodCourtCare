@@ -19,6 +19,13 @@ void main() {
         'status': 'conflict',
         'allergy_conflicts': ['กุ้ง'],
         'disease_conflicts': ['โรคเบาหวาน'],
+        'disease_conflict_details': [
+          {
+            'disease': 'โรคเบาหวาน',
+            'disease_slug': 'diabetes',
+            'reasons': ['น้ำตาล 12 กรัม/จาน สูงกว่าเกณฑ์ไม่เกิน 8 กรัม/จาน'],
+          },
+        ],
         'cautions': [],
       },
     });
@@ -27,6 +34,10 @@ void main() {
     expect(impact.afterMenu['calories'], 1300);
     expect(impact.percentAfter['calories'], 69.4);
     expect(impact.healthAssessment.hasConflict, isTrue);
+    expect(
+      impact.healthAssessment.diseaseConflictDetails.first.reasons.first,
+      'น้ำตาล 12 กรัม/จาน สูงกว่าเกณฑ์ไม่เกิน 8 กรัม/จาน',
+    );
   });
 
   test('finds only nutrients that exceed a valid daily goal', () {
@@ -159,6 +170,13 @@ void main() {
       status: 'conflict',
       allergyConflicts: ['กุ้ง'],
       diseaseConflicts: ['โรคเบาหวาน'],
+      diseaseConflictDetails: [
+        MenuDiseaseConflictDetail(
+          disease: 'โรคเบาหวาน',
+          diseaseSlug: 'diabetes',
+          reasons: ['น้ำตาล 12 กรัม/จาน สูงกว่าเกณฑ์ไม่เกิน 8 กรัม/จาน'],
+        ),
+      ],
     );
 
     await tester.pumpWidget(
@@ -187,7 +205,118 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('คำเตือนด้านสุขภาพ'), findsOneWidget);
     expect(find.text('• กุ้ง'), findsOneWidget);
-    expect(find.text('• โรคเบาหวาน'), findsOneWidget);
+    expect(find.text('เหตุผลที่ไม่ผ่านเกณฑ์โรคประจำตัว'), findsOneWidget);
+    expect(find.text('โรคเบาหวาน'), findsOneWidget);
+    expect(
+      find.text('• น้ำตาล 12 กรัม/จาน สูงกว่าเกณฑ์ไม่เกิน 8 กรัม/จาน'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('health status banner shows safe result in green', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MenuHealthStatusBanner(
+            assessment: MenuHealthAssessment(status: 'safe'),
+            profileComplete: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('menu-health-status-safe')),
+      findsOneWidget,
+    );
+    expect(find.text('ผ่านการกรองสุขภาพ'), findsOneWidget);
+    expect(
+      find.text('ไม่พบสารก่อภูมิแพ้หรือข้อขัดแย้งกับโรคประจำตัวที่บันทึกไว้'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('health status banner explains disease and allergy conflict', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MenuHealthStatusBanner(
+            assessment: MenuHealthAssessment(
+              status: 'conflict',
+              allergyConflicts: ['กุ้ง'],
+              diseaseConflicts: ['โซเดียมสูงเกินเกณฑ์โรคไต'],
+              diseaseConflictDetails: [
+                MenuDiseaseConflictDetail(
+                  disease: 'โรคไต (ระยะ G3a)',
+                  diseaseSlug: 'kidney',
+                  reasons: [
+                    'โซเดียม 800 มก./จาน สูงกว่าเกณฑ์ไม่เกิน 500 มก./จาน',
+                  ],
+                ),
+              ],
+            ),
+            profileComplete: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('menu-health-status-conflict')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('พบความเสี่ยงจากโรคประจำตัวและสารก่อภูมิแพ้'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'โรคไต (ระยะ G3a): โซเดียม 800 มก./จาน สูงกว่าเกณฑ์ไม่เกิน 500 มก./จาน',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('health status banner shows caution and incomplete profile', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              MenuHealthStatusBanner(
+                assessment: MenuHealthAssessment(
+                  status: 'caution',
+                  cautions: ['โซเดียมค่อนข้างสูง'],
+                ),
+                profileComplete: true,
+              ),
+              MenuHealthStatusBanner(
+                assessment: MenuHealthAssessment(status: 'safe'),
+                profileComplete: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('menu-health-status-caution')),
+      findsOneWidget,
+    );
+    expect(find.text('รับประทานได้ แต่ควรระวัง'), findsOneWidget);
+    expect(find.text('โซเดียมค่อนข้างสูง'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('menu-health-status-incomplete')),
+      findsOneWidget,
+    );
+    expect(find.text('ยังตรวจสอบความเหมาะสมได้ไม่ครบ'), findsOneWidget);
   });
 
   testWidgets('daily nutrition exceedance dialog explains overages', (

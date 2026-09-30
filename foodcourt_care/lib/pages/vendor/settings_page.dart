@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:dio/dio.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/vendor/presentation/providers/vendor_profile_provider.dart';
 import '../../features/vendor/domain/models/vendor_profile.dart';
@@ -134,7 +133,7 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
             _logoUrl = null;
             if (file.bytes != null) {
               ref.read(vendorProfileProvider.notifier).selectedLogo =
-                  MultipartFile.fromBytes(file.bytes!, filename: file.name);
+                  VendorProfileUpload(bytes: file.bytes!, filename: file.name);
             }
           } else {
             _coverFile = file;
@@ -142,7 +141,7 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
             _coverImageUrl = null;
             if (file.bytes != null) {
               ref.read(vendorProfileProvider.notifier).selectedCover =
-                  MultipartFile.fromBytes(file.bytes!, filename: file.name);
+                  VendorProfileUpload(bytes: file.bytes!, filename: file.name);
             }
           }
         });
@@ -188,7 +187,7 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
         _paymentQrUrl = null;
       });
       ref.read(vendorProfileProvider.notifier).selectedPaymentQr =
-          MultipartFile.fromBytes(file.bytes!, filename: file.name);
+          VendorProfileUpload(bytes: file.bytes!, filename: file.name);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -317,22 +316,44 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
       return;
     }
 
-    final success = await ref
-        .read(vendorProfileProvider.notifier)
-        .saveProfile(
-          shopName: _shopNameController.text.trim(),
-          description: _descController.text.trim(),
-          phone: _phoneController.text.trim(),
-          building: _buildingController.text.trim(),
-          boothNumber: _boothNumberController.text.trim(),
-          paymentAccountName: _paymentAccountNameController.text.trim(),
-          paymentAccountNumber: _paymentAccountNumberController.text.replaceAll(RegExp(r'[ -]'), ''),
-          paymentBankCode: _paymentBankCode ?? '',
-          opensAt: _openHour,
-          closesAt: _closeHour,
-        );
+    final notifier = ref.read(vendorProfileProvider.notifier);
+    if (_logoBytes != null && _logoFile != null) {
+      notifier.selectedLogo = VendorProfileUpload(
+        bytes: _logoBytes!,
+        filename: _logoFile!.name,
+      );
+    }
+    if (_coverBytes != null && _coverFile != null) {
+      notifier.selectedCover = VendorProfileUpload(
+        bytes: _coverBytes!,
+        filename: _coverFile!.name,
+      );
+    }
+    if (_paymentQrBytes != null && _paymentQrFile != null) {
+      notifier.selectedPaymentQr = VendorProfileUpload(
+        bytes: _paymentQrBytes!,
+        filename: _paymentQrFile!.name,
+      );
+    }
+
+    final success = await notifier.saveProfile(
+      shopName: _shopNameController.text.trim(),
+      description: _descController.text.trim(),
+      phone: _phoneController.text.trim(),
+      building: _buildingController.text.trim(),
+      boothNumber: _boothNumberController.text.trim(),
+      paymentAccountName: _paymentAccountNameController.text.trim(),
+      paymentAccountNumber: _paymentAccountNumberController.text.replaceAll(
+        RegExp(r'[ -]'),
+        '',
+      ),
+      paymentBankCode: _paymentBankCode ?? '',
+      opensAt: _openHour,
+      closesAt: _closeHour,
+    );
 
     if (success && mounted) {
+      final updatedProfile = ref.read(vendorProfileProvider).value;
       setState(() {
         _logoFile = null;
         _logoBytes = null;
@@ -340,6 +361,11 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
         _coverBytes = null;
         _paymentQrFile = null;
         _paymentQrBytes = null;
+        if (updatedProfile != null) {
+          _logoUrl = updatedProfile.logo;
+          _coverImageUrl = updatedProfile.coverImage;
+          _paymentQrUrl = updatedProfile.paymentQr;
+        }
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -377,7 +403,9 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
         _paymentQrUrl = profile.paymentQr;
         _paymentAccountNameController.text = profile.paymentAccountName;
         _paymentAccountNumberController.text = profile.paymentAccountNumber;
-        _paymentBankCode = profile.paymentBankCode.isEmpty ? null : profile.paymentBankCode;
+        _paymentBankCode = profile.paymentBankCode.isEmpty
+            ? null
+            : profile.paymentBankCode;
         _selectedCategoryId = profile.categoryId;
         _initializedVendorId = profile.id;
       } else {
@@ -543,8 +571,11 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
           ),
           Switch(
             value: _isOpen && isApproved,
-            activeTrackColor: AppTheme.primaryColor,
+            activeTrackColor: const Color(0xFF22C55E),
             activeThumbColor: Colors.white,
+            inactiveTrackColor: const Color(0xFFEF4444),
+            inactiveThumbColor: Colors.white,
+            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
             onChanged: !isApproved
                 ? null
                 : (val) {
@@ -558,7 +589,9 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
                               ? 'เปิดร้านค้าเรียบร้อยแล้ว'
                               : 'ปิดการรับออเดอร์แล้ว',
                         ),
-                        backgroundColor: AppTheme.primaryColor,
+                        backgroundColor: _isOpen
+                            ? const Color(0xFF22C55E)
+                            : const Color(0xFFEF4444),
                       ),
                     );
                   },
@@ -925,25 +958,72 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('บัญชีรับเงินของร้าน', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            TextField(controller: _paymentAccountNameController, decoration: const InputDecoration(labelText: 'ชื่อเจ้าของบัญชี (ตรงกับสลิป)', border: OutlineInputBorder())),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _paymentBankCode,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'ธนาคารผู้รับ', border: OutlineInputBorder()),
-              items: const {'004': 'กสิกรไทย', '014': 'ไทยพาณิชย์', '002': 'กรุงเทพ', '006': 'กรุงไทย', '025': 'กรุงศรีอยุธยา', '011': 'ทหารไทยธนชาต', '030': 'ออมสิน', '034': 'ธ.ก.ส.', '069': 'เกียรตินาคินภัทร', '022': 'ซีไอเอ็มบี', '024': 'ยูโอบี'}
-                  .entries.map((bank) => DropdownMenuItem(value: bank.key, child: Text(bank.value))).toList(),
-              onChanged: (value) => setState(() => _paymentBankCode = value),
-            ),
-            const SizedBox(height: 12),
-            TextField(controller: _paymentAccountNumberController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'เลขบัญชีเต็ม (ไม่ใส่ xxx)', border: OutlineInputBorder())),
-            const SizedBox(height: 12),
-            const Text('ข้อมูลต้องตรงกับ QR ของร้าน บันทึกด้วยปุ่มบันทึกการตั้งค่าร้านค้า\nโหมดชั่วคราว: ตรวจข้อมูลจากรูปสลิป ยังไม่ได้ยืนยันเงินเข้ากับธนาคาร', style: TextStyle(fontSize: 12, color: AppTheme.textMediumGray)),
-          ]),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'บัญชีรับเงินของร้าน',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _paymentAccountNameController,
+                decoration: const InputDecoration(
+                  labelText: 'ชื่อเจ้าของบัญชี (ตรงกับสลิป)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _paymentBankCode,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'ธนาคารผู้รับ',
+                  border: OutlineInputBorder(),
+                ),
+                items:
+                    const {
+                          '004': 'กสิกรไทย',
+                          '014': 'ไทยพาณิชย์',
+                          '002': 'กรุงเทพ',
+                          '006': 'กรุงไทย',
+                          '025': 'กรุงศรีอยุธยา',
+                          '011': 'ทหารไทยธนชาต',
+                          '030': 'ออมสิน',
+                          '034': 'ธ.ก.ส.',
+                          '069': 'เกียรตินาคินภัทร',
+                          '022': 'ซีไอเอ็มบี',
+                          '024': 'ยูโอบี',
+                        }.entries
+                        .map(
+                          (bank) => DropdownMenuItem(
+                            value: bank.key,
+                            child: Text(bank.value),
+                          ),
+                        )
+                        .toList(),
+                onChanged: (value) => setState(() => _paymentBankCode = value),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _paymentAccountNumberController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'เลขบัญชีเต็ม (ไม่ใส่ xxx)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'ข้อมูลต้องตรงกับ QR ของร้าน บันทึกด้วยปุ่มบันทึกการตั้งค่าร้านค้า\nโหมดชั่วคราว: ตรวจข้อมูลจากรูปสลิป ยังไม่ได้ยืนยันเงินเข้ากับธนาคาร',
+                style: TextStyle(fontSize: 12, color: AppTheme.textMediumGray),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -1048,6 +1128,10 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
     String? networkUrl,
   }) {
     final double height = isLogo ? 120 : 160;
+    final resolvedNetworkUrl = ImagePathResolver.resolve(
+      networkUrl,
+      apiBaseUrl: AppConfig.apiBaseUrl,
+    );
 
     return Container(
       width: double.infinity,
@@ -1090,19 +1174,33 @@ class _VendorSettingsPageState extends ConsumerState<VendorSettingsPage> {
                   ),
                 ],
               )
-            : (networkUrl != null && networkUrl.isNotEmpty)
+            : (resolvedNetworkUrl != null && resolvedNetworkUrl.isNotEmpty)
             ? Stack(
                 fit: StackFit.expand,
                 children: [
                   InkWell(
                     onTap: () => _pickImage(isLogo),
-                    child: Image.network(
-                      networkUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (c, e, s) => const Center(
-                        child: Icon(Icons.broken_image, color: Colors.grey),
-                      ),
-                    ),
+                    child: ImagePathResolver.isAsset(resolvedNetworkUrl)
+                        ? Image.asset(
+                            resolvedNetworkUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (c, e, s) => const Center(
+                              child: Icon(
+                                Icons.broken_image,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          )
+                        : Image.network(
+                            resolvedNetworkUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (c, e, s) => const Center(
+                              child: Icon(
+                                Icons.broken_image,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ),
                   ),
                   Positioned(
                     top: 8,

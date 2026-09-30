@@ -6,20 +6,34 @@ class ImagePathResolver {
 
     var normalized = path.trim().replaceAll('\\', '/');
     if (normalized.isEmpty) return null;
-    if (isRemote(normalized)) return normalized;
+
+    final backendOrigin = _backendOrigin(apiBaseUrl);
+    if (isRemote(normalized)) {
+      final uri = Uri.tryParse(normalized);
+      final backendUri = Uri.tryParse(backendOrigin);
+      if (uri != null &&
+          backendUri != null &&
+          uri.origin == backendUri.origin &&
+          uri.path.startsWith('/storage/')) {
+        final mediaPath = uri.path.substring('/storage/'.length);
+        return '$backendOrigin/api/media/$mediaPath';
+      }
+
+      return normalized;
+    }
 
     normalized = normalized.replaceFirst(RegExp(r'^/+'), '');
 
     if (normalized.startsWith('storage/')) {
-      return '${_backendOrigin(apiBaseUrl)}/storage/${normalized.substring(8).replaceFirst(RegExp(r'^/+'), '')}';
+      return '$backendOrigin/api/media/${normalized.substring(8).replaceFirst(RegExp(r'^/+'), '')}';
     }
 
     if (normalized.startsWith('public/')) {
       if (normalized == 'public/payment-qr/default_vendor_payment_qr.jpg') {
-        return '${_backendOrigin(apiBaseUrl)}/api/payment-qr/default';
+        return '$backendOrigin/api/payment-qr/default';
       }
 
-      return '${_backendOrigin(apiBaseUrl)}/${normalized.substring(7).replaceFirst(RegExp(r'^/+'), '')}';
+      return '$backendOrigin/${normalized.substring(7).replaceFirst(RegExp(r'^/+'), '')}';
     }
 
     if (normalized.startsWith('menus/') ||
@@ -27,7 +41,7 @@ class ImagePathResolver {
         normalized.startsWith('avatars/') ||
         normalized.startsWith('vendors/') ||
         normalized.startsWith('media/')) {
-      return '${_backendOrigin(apiBaseUrl)}/storage/$normalized';
+      return '$backendOrigin/api/media/$normalized';
     }
 
     final segments = normalized

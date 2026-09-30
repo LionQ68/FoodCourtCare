@@ -193,7 +193,7 @@ class AdminMenuTest extends TestCase
         $this->actingAs($this->admin)->getJson('/api/admin/menus?status=pending')
             ->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.image', 'media/menus/test.jpg')
-            ->assertJsonPath('data.0.image_url', 'http://localhost/storage/media/menus/test.jpg');
+            ->assertJsonPath('data.0.image_url', 'http://localhost/api/media/media/menus/test.jpg');
         $this->getJson('/api/admin/menus?status=approved')->assertOk()->assertJsonCount(0, 'data');
     }
 
@@ -213,5 +213,45 @@ class AdminMenuTest extends TestCase
         ])->assertCreated()->assertJsonPath('data.approval_status', 'pending')
             ->assertJsonPath('data.is_available', false);
         $this->getJson('/api/menus?all=true')->assertJsonMissing(['id' => $response->json('data.id'), 'name' => 'New Vendor Dish']);
+    }
+
+    public function test_vendor_can_list_and_restore_own_soft_deleted_menu(): void
+    {
+        $food = Food::create([
+            'category_id' => $this->category->id,
+            'name' => 'Recoverable Dish',
+            'slug' => 'recoverable-dish',
+        ]);
+        $menu = Menu::create([
+            'vendor_id' => $this->vendor->id,
+            'food_id' => $food->id,
+            'price' => 60,
+            'cook_time_minutes' => 8,
+            'is_available' => true,
+            'status' => 'active',
+            'approval_status' => 'approved',
+        ]);
+
+        $this->actingAs($this->vendor->owner)
+            ->deleteJson("/api/vendor/menus/{$menu->id}")
+            ->assertNoContent();
+
+        $this->assertSoftDeleted('vendor_menus', ['id' => $menu->id]);
+        $this->getJson('/api/vendor/menus')->assertJsonMissing(['id' => $menu->id]);
+        $this->getJson('/api/vendor/menus/trash')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $menu->id)
+            ->assertJsonPath('data.0.name', 'Recoverable Dish');
+
+        $this->patchJson("/api/vendor/menus/{$menu->id}/restore")
+            ->assertOk()
+            ->assertJsonPath('data.id', $menu->id)
+            ->assertJsonPath('data.is_available', false);
+
+        $this->assertDatabaseHas('vendor_menus', [
+            'id' => $menu->id,
+            'deleted_at' => null,
+            'is_available' => false,
+        ]);
     }
 }

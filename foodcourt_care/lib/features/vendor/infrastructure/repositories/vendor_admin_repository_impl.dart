@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/api/api_client.dart';
 import '../../domain/repositories/vendor_admin_repository.dart';
 import '../../domain/models/vendor_profile.dart';
+import '../../domain/models/vendor.dart';
 
 List<Map<String, dynamic>> mergeVendorOrderLists(
   List<Map<String, dynamic>> active,
@@ -127,9 +128,52 @@ class VendorAdminRepositoryImpl implements VendorAdminRepository {
   }
 
   @override
+  Future<VendorReviews> getReviews() async {
+    try {
+      final response = await _apiClient.dio.get('/vendor/reviews');
+      return VendorReviews.fromJson(
+        Map<String, dynamic>.from(response.data as Map),
+      );
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
+  Future<void> saveReviewResponse(int reviewId, String response) async {
+    try {
+      await _apiClient.dio.put(
+        '/vendor/reviews/$reviewId/response',
+        data: {'vendor_reply': response},
+      );
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
+  Future<void> deleteReviewResponse(int reviewId) async {
+    try {
+      await _apiClient.dio.delete('/vendor/reviews/$reviewId/response');
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> getMenus() async {
     try {
       final response = await _apiClient.dio.get('/vendor/menus');
+      return _parseList(response.data);
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getDeletedMenus() async {
+    try {
+      final response = await _apiClient.dio.get('/vendor/menus/trash');
       return _parseList(response.data);
     } on DioException catch (e) {
       throw Exception(_apiClient.handleDioError(e));
@@ -193,6 +237,15 @@ class VendorAdminRepositoryImpl implements VendorAdminRepository {
   Future<void> deleteMenu(int id) async {
     try {
       await _apiClient.dio.delete('/vendor/menus/$id');
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
+  Future<void> restoreMenu(int id) async {
+    try {
+      await _apiClient.dio.patch('/vendor/menus/$id/restore');
     } on DioException catch (e) {
       throw Exception(_apiClient.handleDioError(e));
     }
@@ -319,12 +372,16 @@ class VendorAdminRepositoryImpl implements VendorAdminRepository {
       dynamic requestData = data;
       final hasFile = data.values.any((v) => v is MultipartFile);
       if (hasFile) {
-        data['_method'] = 'PUT';
-        requestData = FormData.fromMap(data);
+        final payload = Map<String, dynamic>.from(data)..['_method'] = 'PUT';
+        requestData = FormData.fromMap(payload);
       }
 
       final response = hasFile
-          ? await _apiClient.dio.post('/vendor/profile', data: requestData)
+          ? await _apiClient.dio.post(
+              '/vendor/profile',
+              data: requestData,
+              options: Options(extra: {'max_retries': 0}),
+            )
           : await _apiClient.dio.put('/vendor/profile', data: requestData);
 
       final resData = response.data as Map<String, dynamic>;

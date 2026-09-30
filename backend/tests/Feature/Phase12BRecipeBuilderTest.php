@@ -6,6 +6,8 @@ use App\Models\Category;
 use App\Models\Food;
 use App\Models\Ingredient;
 use App\Models\IngredientCategory;
+use App\Models\IngredientNutrientValue;
+use App\Models\NutrientDefinition;
 use App\Models\OrderItem;
 use App\Models\RecipeIngredient;
 use App\Models\Role;
@@ -94,6 +96,89 @@ class Phase12BRecipeBuilderTest extends TestCase
             ->assertJsonPath('data.ingredient_contributions.0.converted_quantity_g', 50)
             ->assertJsonPath('data.ingredient_contributions.1.converted_quantity_g', 9.2)
             ->assertJsonPath('data.nutrition.calories', 159);
+    }
+
+    public function test_preview_uses_current_flexible_nutrients_instead_of_stale_legacy_columns(): void
+    {
+        foreach (NutrientDefinition::query()->where('is_active', true)->get() as $definition) {
+            IngredientNutrientValue::query()->create([
+                'ingredient_id' => $this->egg->id,
+                'nutrient_definition_id' => $definition->id,
+                'value' => match ($definition->code) {
+                    'energy' => 200,
+                    'protein' => 20,
+                    'calcium' => 120,
+                    default => 0,
+                },
+                'status' => 'available',
+            ]);
+        }
+
+        $response = $this->actingAs($this->vendorUser)->postJson(
+            '/api/vendor/recipes/preview-nutrition',
+            ['ingredients' => [[
+                'ingredient_id' => $this->egg->id,
+                'quantity' => 1,
+                'unit' => 'egg',
+            ]]]
+        )->assertOk()
+            ->assertJsonPath('data.nutrition.calories', 100)
+            ->assertJsonPath('data.nutrition.protein', 10);
+
+        $nutrients = collect($response->json('data.nutrient_values'))->keyBy('code');
+        $this->assertCount(26, $nutrients);
+        $this->assertSame(100, $nutrients->get('energy')['value']);
+        $this->assertSame(60, $nutrients->get('calcium')['value']);
+        $this->assertSame('mg', $nutrients->get('calcium')['unit']);
+    }
+
+    public function test_preview_keeps_known_partial_totals_when_one_ingredient_is_missing_a_nutrient(): void
+    {
+        $definitions = NutrientDefinition::query()->where('is_active', true)->get();
+
+        foreach ([$this->egg, $this->oil] as $ingredient) {
+            foreach ($definitions as $definition) {
+                $isMissingOilEnergy = $ingredient->is($this->oil)
+                    && $definition->code === 'energy';
+
+                IngredientNutrientValue::query()->create([
+                    'ingredient_id' => $ingredient->id,
+                    'nutrient_definition_id' => $definition->id,
+                    'value' => $isMissingOilEnergy
+                        ? null
+                        : ($definition->code === 'energy' ? 200 : 0),
+                    'status' => $isMissingOilEnergy ? 'not_analysed' : 'available',
+                ]);
+            }
+        }
+
+        $response = $this->actingAs($this->vendorUser)->postJson(
+            '/api/vendor/recipes/preview-nutrition',
+            ['ingredients' => [
+                [
+                    'ingredient_id' => $this->egg->id,
+                    'quantity' => 1,
+                    'unit' => 'egg',
+                ],
+                [
+                    'ingredient_id' => $this->oil->id,
+                    'quantity' => 10,
+                    'unit' => 'g',
+                ],
+            ]]
+        )->assertOk()
+            ->assertJsonPath('data.nutrition.calories', 100);
+
+        $nutrients = collect($response->json('data.nutrient_values'))->keyBy('code');
+        $this->assertSame(100, $nutrients->get('energy')['value']);
+        $this->assertSame('partial', $nutrients->get('energy')['status']);
+
+        $warnings = collect($response->json('data.warnings'));
+        $this->assertTrue($warnings->contains(
+            fn (array $warning) => $warning['code'] === 'incomplete_nutrition'
+                && str_contains($warning['message'], 'Cooking Oil')
+                && str_contains($warning['message'], 'พลังงาน')
+        ));
     }
 
     public function test_localized_names_do_not_change_nutrition_or_converted_values(): void
@@ -417,6 +502,7 @@ class Phase12BRecipeBuilderTest extends TestCase
             ->assertJsonPath('data.active_recipe.yield_servings', 20)
             ->assertJsonPath('data.recipe_type', 'batch')
             ->assertJsonPath('data.is_ready_to_serve', true)
+            ->assertJsonPath('data.cook_time_minutes', 8)
             ->assertJsonPath('data.cook_time', 0)
             ->assertJsonPath('data.serving_weight_g', 50)
             ->assertJsonPath('data.nutrition_per_serving.calories', 78);

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/admin_menu.dart';
 import '../../infrastructure/repositories/admin_menu_repository_impl.dart';
+import 'admin_provider.dart';
 
 // State definition representing filters
 class AdminMenuFilter {
@@ -16,23 +17,48 @@ class AdminMenuFilter {
     this.status = 'all',
   });
 
+  static const _sentinel = Object();
+
   AdminMenuFilter copyWith({
     String? search,
-    String? vendorId,
-    String? categoryId,
+    Object? vendorId = _sentinel,
+    Object? categoryId = _sentinel,
     String? status,
   }) {
     return AdminMenuFilter(
       search: search ?? this.search,
-      vendorId: vendorId ?? this.vendorId,
-      categoryId: categoryId ?? this.categoryId,
+      vendorId: identical(vendorId, _sentinel)
+          ? this.vendorId
+          : (vendorId == 'all' ? null : vendorId as String?),
+      categoryId: identical(categoryId, _sentinel)
+          ? this.categoryId
+          : (categoryId == 'all' ? null : categoryId as String?),
       status: status ?? this.status,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AdminMenuFilter &&
+          runtimeType == other.runtimeType &&
+          search == other.search &&
+          vendorId == other.vendorId &&
+          categoryId == other.categoryId &&
+          status == other.status;
+
+  @override
+  int get hashCode =>
+      search.hashCode ^
+      vendorId.hashCode ^
+      categoryId.hashCode ^
+      status.hashCode;
 }
 
 // Provider to manage filter state using modern Riverpod Notifier
 class AdminMenuFilterNotifier extends Notifier<AdminMenuFilter> {
+  static const _sentinel = Object();
+
   @override
   AdminMenuFilter build() {
     return const AdminMenuFilter();
@@ -40,15 +66,15 @@ class AdminMenuFilterNotifier extends Notifier<AdminMenuFilter> {
 
   void setFilters({
     String? search,
-    String? vendorId,
-    String? categoryId,
+    Object? vendorId = _sentinel,
+    Object? categoryId = _sentinel,
     String? status,
   }) {
     state = state.copyWith(
-      search: search ?? state.search,
-      vendorId: vendorId ?? state.vendorId,
-      categoryId: categoryId ?? state.categoryId,
-      status: status ?? state.status,
+      search: search,
+      vendorId: vendorId,
+      categoryId: categoryId,
+      status: status,
     );
   }
 
@@ -57,9 +83,10 @@ class AdminMenuFilterNotifier extends Notifier<AdminMenuFilter> {
   }
 }
 
-final adminMenuFilterProvider = NotifierProvider<AdminMenuFilterNotifier, AdminMenuFilter>(() {
-  return AdminMenuFilterNotifier();
-});
+final adminMenuFilterProvider =
+    NotifierProvider<AdminMenuFilterNotifier, AdminMenuFilter>(() {
+      return AdminMenuFilterNotifier();
+    });
 
 // Main provider to fetch and manage menus list state
 class AdminMenuNotifier extends Notifier<AsyncValue<List<AdminMenu>>> {
@@ -92,7 +119,7 @@ class AdminMenuNotifier extends Notifier<AsyncValue<List<AdminMenu>>> {
     try {
       final repo = ref.read(adminMenuRepositoryProvider);
       final newMenu = await repo.createAdminMenu(data);
-      
+
       state.whenData((currentList) {
         state = AsyncValue.data([newMenu, ...currentList]);
       });
@@ -106,10 +133,12 @@ class AdminMenuNotifier extends Notifier<AsyncValue<List<AdminMenu>>> {
     try {
       final repo = ref.read(adminMenuRepositoryProvider);
       final updatedMenu = await repo.updateAdminMenu(id, data);
-      
+
       state.whenData((currentList) {
         state = AsyncValue.data(
-          currentList.map((m) => m.id == id.toString() ? updatedMenu : m).toList()
+          currentList
+              .map((m) => m.id == id.toString() ? updatedMenu : m)
+              .toList(),
         );
       });
     } catch (e) {
@@ -132,13 +161,11 @@ class AdminMenuNotifier extends Notifier<AsyncValue<List<AdminMenu>>> {
   Future<void> updateStatus(int id, String status) async {
     try {
       final repo = ref.read(adminMenuRepositoryProvider);
-      final updatedMenu = await repo.patchAdminMenuStatus(id, status);
-      
-      state.whenData((currentList) {
-        state = AsyncValue.data(
-          currentList.map((m) => m.id == id.toString() ? updatedMenu : m).toList()
-        );
-      });
+      await repo.patchAdminMenuStatus(id, status);
+      await Future.wait([
+        fetch(),
+        ref.read(adminProvider.notifier).fetchStats(),
+      ]);
     } catch (e) {
       await fetch();
       rethrow;
@@ -146,6 +173,7 @@ class AdminMenuNotifier extends Notifier<AsyncValue<List<AdminMenu>>> {
   }
 }
 
-final adminMenuProvider = NotifierProvider<AdminMenuNotifier, AsyncValue<List<AdminMenu>>>(() {
-  return AdminMenuNotifier();
-});
+final adminMenuProvider =
+    NotifierProvider<AdminMenuNotifier, AsyncValue<List<AdminMenu>>>(() {
+      return AdminMenuNotifier();
+    });

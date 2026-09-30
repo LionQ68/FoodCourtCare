@@ -39,6 +39,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('งบประมาณอาหารรายวัน (บาท)'), findsNothing);
+    expect(find.byType(DropdownButton<double>), findsNothing);
     expect(find.text('รายการที่เลือก (กด × เพื่อนำออก)'), findsOneWidget);
     final removeDiseaseButton = find.byIcon(Icons.close_rounded);
     await tester.ensureVisible(removeDiseaseButton);

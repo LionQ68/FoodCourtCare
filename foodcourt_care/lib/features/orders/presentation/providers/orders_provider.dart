@@ -137,6 +137,46 @@ class OrdersNotifier extends Notifier<OrdersState> {
       return false;
     }
   }
+
+  Future<bool> saveReview({
+    required int orderId,
+    required int rating,
+    String? comment,
+    int? reviewId,
+  }) async {
+    final repository = ref.read(orderRepositoryProvider);
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      if (reviewId == null) {
+        await repository.createReview(orderId, rating, comment);
+      } else {
+        await repository.updateReview(reviewId, rating, comment);
+      }
+      await Future.wait([fetchOrderDetail(orderId), fetchHistoryOrders()]);
+      state = state.copyWith(isLoading: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> deleteReview({
+    required int orderId,
+    required int reviewId,
+  }) async {
+    final repository = ref.read(orderRepositoryProvider);
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await repository.deleteReview(reviewId);
+      await Future.wait([fetchOrderDetail(orderId), fetchHistoryOrders()]);
+      state = state.copyWith(isLoading: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
 }
 
 final ordersProvider = NotifierProvider<OrdersNotifier, OrdersState>(() {

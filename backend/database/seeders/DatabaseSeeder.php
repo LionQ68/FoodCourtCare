@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             DemoDataSeeder::class,
             KitchenStationSeeder::class,
             IngredientAndRecipeSeeder::class,
+            ExistingMenuRecipeTemplateSeeder::class,
             RealisticMenuNutritionSeeder::class,
             InventoryAndWarehouseSeeder::class,
             HealthProfileSeeder::class,

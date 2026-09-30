@@ -40,7 +40,11 @@ class HomeRepositoryImpl implements HomeRepository {
     } catch (_) {
       // Fallback silently to generic recommendations
     }
-    return await _recommendationService.getRecommendations();
+    try {
+      return await _recommendationService.getRecommendations();
+    } catch (_) {
+      return [];
+    }
   }
 
   @override

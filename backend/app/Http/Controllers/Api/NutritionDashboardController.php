@@ -43,6 +43,10 @@ class NutritionDashboardController extends Controller
             'history_summary' => $data['history_summary'],
             'health_insights' => $data['health_insights'],
             'risk_assessment' => $data['risk_assessment'],
+            'warnings' => $data['warnings'],
+            'nutrients' => $data['nutrients'],
+            'energy_calculation' => $data['energy_calculation'],
+            'reference_sources' => $data['reference_sources'],
         ]);
     }
 

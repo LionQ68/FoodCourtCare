@@ -14,7 +14,7 @@ class VendorRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [$this->isMethod('post') ? 'required' : 'sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'logo' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],

@@ -10,8 +10,10 @@ use App\Http\Resources\VendorResource;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\ApprovalNotificationService;
 use App\Services\AuthService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -62,37 +64,43 @@ class AuthController extends Controller
             $coverPath = $request->file('cover')->store('vendors', 'public');
         }
 
-        $vendorRole = Role::query()->firstOrCreate(
-            ['slug' => 'vendor'],
-            ['name' => 'Vendor']
-        );
+        $vendor = DB::transaction(function () use ($validated, $logoPath, $coverPath) {
+            $vendorRole = Role::query()->firstOrCreate(
+                ['slug' => 'vendor'],
+                ['name' => 'Vendor']
+            );
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'phone' => $validated['phone'],
-            'password' => Hash::make($validated['password']),
-            'role_id' => $vendorRole->id,
-            'is_active' => false,
-        ]);
+            $user = User::create([
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'phone' => $validated['phone'],
+                'password' => Hash::make($validated['password']),
+                'role_id' => $vendorRole->id,
+                'is_active' => false,
+            ]);
 
-        $vendor = Vendor::create([
-            'user_id' => $user->id,
-            'name' => $validated['shop_name'],
-            'slug' => Str::slug($validated['shop_name']),
-            'description' => $validated['description'] ?? null,
-            'logo' => $logoPath,
-            'cover_image' => $coverPath,
-            'phone' => $validated['phone'],
-            'building' => $validated['building'],
-            'booth_number' => $validated['booth_number'],
-            'opens_at' => $validated['opening_time'],
-            'closes_at' => $validated['closing_time'],
-            'category_id' => $validated['category_id'],
-            'status' => 'pending',
-            'is_open' => false,
-            'is_active' => false,
-        ]);
+            $vendor = Vendor::create([
+                'user_id' => $user->id,
+                'name' => $validated['shop_name'],
+                'slug' => Str::slug($validated['shop_name']),
+                'description' => $validated['description'] ?? null,
+                'logo' => $logoPath,
+                'cover_image' => $coverPath,
+                'phone' => $validated['phone'],
+                'building' => $validated['building'],
+                'booth_number' => $validated['booth_number'],
+                'opens_at' => $validated['opening_time'],
+                'closes_at' => $validated['closing_time'],
+                'category_id' => $validated['category_id'],
+                'status' => 'pending',
+                'is_open' => false,
+                'is_active' => false,
+            ]);
+
+            app(ApprovalNotificationService::class)->notify($vendor, 'pending', true);
+
+            return $vendor;
+        });
 
         return response()->json([
             'success' => true,

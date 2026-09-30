@@ -18,6 +18,8 @@ class KitchenService extends BaseService
     public function createTicketsFromOrder(Order $order): array
     {
         return DB::transaction(function () use ($order) {
+            $order->loadMissing(['items.menu', 'queue']);
+
             // If tickets already exist for this order, just return them
             $existingTickets = KitchenTicket::query()->where('order_id', $order->id)->get();
             if ($existingTickets->isNotEmpty()) {
@@ -32,7 +34,12 @@ class KitchenService extends BaseService
             $tickets = [];
 
             foreach ($orderItemsByVendor as $vendorId => $items) {
-                $queueNumber = $this->assignQueueNumber($vendorId);
+                // Queue is created once on the order and is the canonical number
+                // shown to both the customer and KDS.
+                $queueNumber = $order->queue
+                    && (int) $order->queue->vendor_id === (int) $vendorId
+                    ? (string) $order->queue->queue_number
+                    : $this->assignQueueNumber($vendorId);
 
                 $ticket = KitchenTicket::query()->create([
                     'order_id' => $order->id,
@@ -60,6 +67,10 @@ class KitchenService extends BaseService
                 $ticket->update(['estimated_minutes' => $estimatedTime]);
 
                 event(new KitchenTicketCreated($ticket));
+
+                if ($order->status === 'paid') {
+                    app(NotificationService::class)->vendorOrder($order);
+                }
 
                 $tickets[] = $ticket->load('items.vendorMenu');
             }

@@ -228,15 +228,21 @@ class OrderFulfillmentService
         }
     }
 
-    protected function dispatchNotifications(Order $order, string $status): void
+    public function dispatchNotifications(Order $order, string $status): void
     {
         $title = $this->statusTitle($status);
-        $body = $this->statusDescription($status);
+        $body = ($order->vendor?->name ?? 'ร้านค้า').' • '.$order->order_number.' — '.$this->statusDescription($status);
 
         app(NotificationService::class)->send($order, $title, $body, 'in_app', [
             'order_id' => $order->id,
             'status' => $status,
-        ]);
+        ], true);
+        if ($status === 'cancelled') {
+            $this->notificationService->vendorOrder($order, true);
+        }
+        if ($status === 'completed') {
+            $this->notificationService->reviewRequested($order);
+        }
     }
 
     protected function statusTitle(string $status): string

@@ -17,14 +17,18 @@ class VendorRepositoryImpl implements VendorRepository {
       final response = await _apiClient.dio.get('/vendors/popular');
       final rawData = response.data as Map<String, dynamic>;
       final list = rawData['data'] as List<dynamic>? ?? [];
-      
+
       await _cache.put(cacheKey, list);
-      
-      return list.map((e) => Vendor.fromJson(e as Map<String, dynamic>)).toList();
+
+      return list
+          .map((e) => Vendor.fromJson(e as Map<String, dynamic>))
+          .toList();
     } catch (e) {
       final cached = _cache.get(cacheKey) as List<dynamic>?;
       if (cached != null) {
-        return cached.map((e) => Vendor.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        return cached
+            .map((e) => Vendor.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
       }
       rethrow;
     }
@@ -37,14 +41,18 @@ class VendorRepositoryImpl implements VendorRepository {
       final response = await _apiClient.dio.get('/vendors');
       final rawData = response.data as Map<String, dynamic>;
       final list = rawData['data'] as List<dynamic>? ?? [];
-      
+
       await _cache.put(cacheKey, list);
-      
-      return list.map((e) => Vendor.fromJson(e as Map<String, dynamic>)).toList();
+
+      return list
+          .map((e) => Vendor.fromJson(e as Map<String, dynamic>))
+          .toList();
     } catch (e) {
       final cached = _cache.get(cacheKey) as List<dynamic>?;
       if (cached != null) {
-        return cached.map((e) => Vendor.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        return cached
+            .map((e) => Vendor.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
       }
       rethrow;
     }
@@ -56,12 +64,12 @@ class VendorRepositoryImpl implements VendorRepository {
     try {
       final response = await _apiClient.dio.get('/vendors/$id');
       final rawData = response.data as Map<String, dynamic>;
-      final vendorJson = rawData.containsKey('data') 
-          ? rawData['data'] as Map<String, dynamic> 
+      final vendorJson = rawData.containsKey('data')
+          ? rawData['data'] as Map<String, dynamic>
           : rawData;
-      
+
       await _cache.put(cacheKey, vendorJson);
-      
+
       return Vendor.fromJson(vendorJson);
     } catch (e) {
       final cached = _cache.get(cacheKey) as Map<dynamic, dynamic>?;
@@ -70,6 +78,14 @@ class VendorRepositoryImpl implements VendorRepository {
       }
       rethrow;
     }
+  }
+
+  @override
+  Future<VendorReviews> getReviews(int vendorId) async {
+    final response = await _apiClient.dio.get('/vendors/$vendorId/reviews');
+    return VendorReviews.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
   }
 }
 

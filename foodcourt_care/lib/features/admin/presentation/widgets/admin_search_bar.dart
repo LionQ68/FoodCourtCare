@@ -21,19 +21,36 @@ class AdminSearchBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5E7EB), width: 1.0),
+        border: Border.all(
+          color: const Color.fromARGB(255, 0, 0, 0),
+          width: 1.0,
+        ),
       ),
       child: TextField(
         controller: controller,
         onChanged: onChanged,
-        style: const TextStyle(fontSize: 13, color: AppTheme.textDarkGray),
+        style: const TextStyle(
+          fontSize: 13,
+          color: Color.fromARGB(255, 0, 0, 0),
+        ),
         decoration: InputDecoration(
           hintText: hintText,
-          hintStyle: const TextStyle(color: AppTheme.textLightGray, fontSize: 12),
-          prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.textLightGray, size: 20),
+          hintStyle: const TextStyle(
+            color: AppTheme.textLightGray,
+            fontSize: 12,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Color.fromARGB(255, 0, 0, 0),
+            size: 20,
+          ),
           suffixIcon: controller.text.isNotEmpty
               ? IconButton(
-                  icon: const Icon(Icons.clear_rounded, color: AppTheme.textLightGray, size: 18),
+                  icon: const Icon(
+                    Icons.clear_rounded,
+                    color: AppTheme.textLightGray,
+                    size: 18,
+                  ),
                   onPressed: () {
                     controller.clear();
                     if (onChanged != null) onChanged!('');
@@ -42,7 +59,10 @@ class AdminSearchBar extends StatelessWidget {
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
         ),
       ),
     );

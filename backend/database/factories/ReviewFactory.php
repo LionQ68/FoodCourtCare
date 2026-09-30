@@ -12,6 +12,7 @@ class ReviewFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
+            'order_id' => null,
             'vendor_id' => Vendor::factory(),
             'vendor_menu_id' => null,
             'rating' => fake()->numberBetween(1, 5),

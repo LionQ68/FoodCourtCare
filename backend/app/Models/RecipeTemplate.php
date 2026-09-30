@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class RecipeTemplate extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'key', 'label', 'menu_group', 'name_pattern', 'aliases', 'semantic_tags',
         'prefer_minced_pork', 'version', 'status', 'is_active',
@@ -21,6 +24,7 @@ class RecipeTemplate extends Model
             'version' => 'integer',
             'is_active' => 'boolean',
             'reviewed_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
     }
 

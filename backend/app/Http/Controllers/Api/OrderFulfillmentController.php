@@ -29,7 +29,7 @@ class OrderFulfillmentController extends Controller
     public function indexCustomer(Request $request)
     {
         $orders = Order::where('user_id', $request->user()->id)
-            ->with(['items.menu.food', 'vendor'])
+            ->with(['items.menu.food', 'vendor', 'review'])
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -43,7 +43,7 @@ class OrderFulfillmentController extends Controller
     {
         $order = Order::where('user_id', $request->user()->id)
             ->where('id', $id)
-            ->with(['items.menu.food', 'vendor', 'payment', 'queue'])
+            ->with(['items.menu.food', 'vendor', 'payment', 'queue', 'review'])
             ->firstOrFail();
 
         return response()->json([

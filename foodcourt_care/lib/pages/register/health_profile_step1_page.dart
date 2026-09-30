@@ -35,6 +35,9 @@ class _HealthProfileStep1PageState
   bool _isInitialized = false;
   bool _didHydrateDiseaseSelection = false;
   List<int> _profileDiseaseIds = [];
+  String _ckdStage = 'unknown';
+  String _ckdAlbuminuriaStage = 'unknown';
+  String _dialysisStatus = 'none';
 
   @override
   void dispose() {
@@ -109,6 +112,9 @@ class _HealthProfileStep1PageState
           gender: _selectedGender,
           activityLevel: _selectedActivityLevel,
           diseases: _selectedDiseases,
+          ckdStage: _ckdStage,
+          ckdAlbuminuriaStage: _ckdAlbuminuriaStage,
+          dialysisStatus: _dialysisStatus,
           budget: _selectedBudget,
         );
 
@@ -130,6 +136,20 @@ class _HealthProfileStep1PageState
             profile['activity_level']?.toString() ?? 'moderately_active';
 
         try {
+          final diseaseProfiles = profile['disease_profiles'] as List? ?? [];
+          _profileDiseaseIds = diseaseProfiles
+              .whereType<Map>()
+              .map((raw) => int.tryParse(raw['disease_id']?.toString() ?? ''))
+              .whereType<int>()
+              .toList();
+          for (final raw in diseaseProfiles.whereType<Map>()) {
+            if (raw['slug']?.toString() == 'kidney') {
+              _ckdStage = raw['stage_code']?.toString() ?? 'unknown';
+              _ckdAlbuminuriaStage =
+                  raw['secondary_stage_code']?.toString() ?? 'unknown';
+              _dialysisStatus = raw['dialysis_status']?.toString() ?? 'none';
+            }
+          }
           final notesStr = profile['notes'] as String? ?? '{}';
           final notesMap = jsonDecode(notesStr) as Map<String, dynamic>;
 
@@ -157,9 +177,10 @@ class _HealthProfileStep1PageState
                 150.0;
           }
           if (notesMap.containsKey('diseases')) {
-            _profileDiseaseIds = List<int>.from(
+            final legacyIds = List<int>.from(
               notesMap['diseases'] as List? ?? [],
             );
+            if (_profileDiseaseIds.isEmpty) _profileDiseaseIds = legacyIds;
           }
         } catch (_) {}
 
@@ -363,52 +384,6 @@ class _HealthProfileStep1PageState
                 ),
                 const SizedBox(height: 24),
                 const Text(
-                  'งบประมาณอาหารรายวัน (บาท)',
-                  style: TextStyle(
-                    color: AppTheme.textDarkGray,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<double>(
-                      value: _selectedBudget,
-                      isExpanded: true,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: AppTheme.textMediumGray,
-                      ),
-                      items: [50.0, 100.0, 150.0, 200.0, 300.0, 500.0]
-                          .map(
-                            (val) => DropdownMenuItem<double>(
-                              value: val,
-                              child: Text('${val.toStringAsFixed(0)} บาท'),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            _selectedBudget = val;
-                          });
-                        }
-                      },
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                const Text(
                   'โรคประจำตัว (เลือกได้มากกว่า 1 ข้อ)',
                   style: TextStyle(
                     color: AppTheme.textDarkGray,
@@ -485,6 +460,83 @@ class _HealthProfileStep1PageState
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (_selectedDiseases.any(
+                  (disease) => disease.slug == 'kidney',
+                )) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'รายละเอียดโรคไต (KDIGO 2024)',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildDropdownField(
+                          label: 'ระยะการทำงานของไต',
+                          value: _ckdStage,
+                          items: const {
+                            'unknown': 'ยังไม่ทราบระยะ',
+                            'G1': 'G1',
+                            'G2': 'G2',
+                            'G3a': 'G3a',
+                            'G3b': 'G3b',
+                            'G4': 'G4',
+                            'G5': 'G5 (ยังไม่ฟอกไต)',
+                            'G5D': 'G5D (ฟอกไต)',
+                          },
+                          onChanged: (value) => setState(() {
+                            _ckdStage = value;
+                            if (value == 'G5D' && _dialysisStatus == 'none') {
+                              _dialysisStatus = 'unknown';
+                            }
+                          }),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildDropdownField(
+                          label: 'ระดับอัลบูมินในปัสสาวะ',
+                          value: _ckdAlbuminuriaStage,
+                          items: const {
+                            'unknown': 'ยังไม่ทราบ',
+                            'A1': 'A1',
+                            'A2': 'A2',
+                            'A3': 'A3',
+                          },
+                          onChanged: (value) =>
+                              setState(() => _ckdAlbuminuriaStage = value),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildDropdownField(
+                          label: 'สถานะการฟอกไต',
+                          value: _dialysisStatus,
+                          items: const {
+                            'none': 'ยังไม่ฟอกไต',
+                            'hemodialysis': 'ฟอกเลือดด้วยเครื่อง',
+                            'peritoneal_dialysis': 'ล้างไตทางช่องท้อง',
+                            'unknown': 'ยังไม่ทราบ',
+                          },
+                          onChanged: (value) =>
+                              setState(() => _dialysisStatus = value),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'โพแทสเซียมและฟอสฟอรัสต้องอาศัยผลตรวจและคำแนะนำจากทีมรักษา ระบบจะไม่จำกัดอัตโนมัติจากระยะเพียงอย่างเดียว',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 const Text(
                   'โรคที่เพิ่มเองจะถูกบันทึกไว้ แต่ระบบจะไม่เดาเกณฑ์ความปลอดภัยจนกว่าจะมีข้อมูลรองรับ',
                   style: TextStyle(

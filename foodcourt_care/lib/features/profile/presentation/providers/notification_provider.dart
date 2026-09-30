@@ -1,72 +1,139 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_client.dart';
-import '../../../../features/notifications/domain/models/notification_model.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../notifications/domain/models/notification_model.dart';
 import '../../domain/repositories/notification_repository.dart';
 import '../../data/repositories/notification_repository_impl.dart';
 
-final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
-  final apiClient = ref.watch(apiClientProvider);
-  return NotificationRepositoryImpl(apiClient);
-});
+final notificationRepositoryProvider = Provider<NotificationRepository>(
+  (ref) => NotificationRepositoryImpl(ref.watch(apiClientProvider)),
+);
 
-class NotificationNotifier extends Notifier<AsyncValue<List<NotificationModel>>> {
+class UnreadNotificationsCountNotifier extends Notifier<AsyncValue<int>> {
+  int _generation = 0;
+
   @override
-  AsyncValue<List<NotificationModel>> build() {
+  AsyncValue<int> build() {
+    final user = ref.watch(authProvider);
+    final generation = ++_generation;
+    ref.onDispose(() => _generation++);
+    if (user == null) return const AsyncData(0);
     Future.microtask(() {
-      fetchNotifications();
+      if (generation == _generation) refresh();
     });
-    return const AsyncValue.loading();
+    return const AsyncLoading();
   }
 
-  Future<void> fetchNotifications() async {
-    final repository = ref.read(notificationRepositoryProvider);
+  Future<void> refresh() async {
+    final generation = ++_generation;
     try {
-      final list = await repository.getNotifications();
-      state = AsyncValue.data(list);
-    } catch (e, stack) {
-      state = AsyncValue.error(e, stack);
+      final count = await ref
+          .read(notificationRepositoryProvider)
+          .unreadCount();
+      if (generation == _generation) state = AsyncData(count);
+    } catch (error, stackTrace) {
+      if (generation == _generation) state = AsyncError(error, stackTrace);
     }
   }
 
-  Future<void> markRead(int id) async {
-    final repository = ref.read(notificationRepositoryProvider);
-    final currentList = state.value;
-    if (currentList == null) return;
+  void setCount(int count) {
+    _generation++;
+    state = AsyncData(count < 0 ? 0 : count);
+  }
+}
 
-    // Optimistic UI update
-    final updatedList = currentList.map((item) {
-      if (item.id == id) {
-        return NotificationModel(
-          id: item.id,
-          title: item.title,
-          body: item.body,
-          type: item.type,
-          isRead: true,
-          createdAt: item.createdAt,
-        );
-      }
-      return item;
-    }).toList();
+final unreadNotificationsCountProvider =
+    NotifierProvider<UnreadNotificationsCountNotifier, AsyncValue<int>>(
+      UnreadNotificationsCountNotifier.new,
+    );
 
-    state = AsyncValue.data(updatedList);
+class NotificationNotifier
+    extends Notifier<AsyncValue<List<NotificationModel>>> {
+  int _generation = 0;
+  int _page = 1;
+  bool unreadOnly = false;
+  bool hasMore = false;
+  bool _loadingMore = false;
 
+  @override
+  AsyncValue<List<NotificationModel>> build() {
+    final user = ref.watch(authProvider);
+    final generation = ++_generation;
+    ref.onDispose(() {
+      _generation++;
+    });
+    unreadOnly = false;
+    hasMore = false;
+    if (user == null) return const AsyncData([]);
+    Future.microtask(() {
+      if (generation == _generation) fetchNotifications();
+    });
+    return const AsyncLoading();
+  }
+
+  Future<void> fetchNotifications({bool? unread}) async {
+    if (unread != null) unreadOnly = unread;
+    final generation = ++_generation;
+    _loadingMore = false;
+    state = const AsyncLoading();
     try {
-      await repository.markAsRead(id);
-    } catch (_) {
-      // Revert if error (reload)
+      final result = await ref
+          .read(notificationRepositoryProvider)
+          .getPage(unread: unreadOnly);
+      if (generation != _generation) return;
+      _page = 1;
+      hasMore = result.hasMore;
+      state = AsyncData(result.items);
+      ref
+          .read(unreadNotificationsCountProvider.notifier)
+          .setCount(result.unreadCount);
+    } catch (e, s) {
+      if (generation == _generation) state = AsyncError(e, s);
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (!hasMore || _loadingMore) return;
+    _loadingMore = true;
+    final generation = _generation;
+    try {
+      final result = await ref
+          .read(notificationRepositoryProvider)
+          .getPage(page: _page + 1, unread: unreadOnly);
+      if (generation != _generation) return;
+      _page++;
+      hasMore = result.hasMore;
+      ref
+          .read(unreadNotificationsCountProvider.notifier)
+          .setCount(result.unreadCount);
+      final items = {
+        for (final item in [...?state.value, ...result.items]) item.id: item,
+      };
+      state = AsyncData(items.values.toList());
+    } finally {
+      if (generation == _generation) _loadingMore = false;
+    }
+  }
+
+  Future<bool> markRead(int id) async {
+    final generation = _generation;
+    await ref.read(notificationRepositoryProvider).markAsRead(id);
+    if (generation != _generation) return false;
+    await fetchNotifications();
+    return generation + 1 == _generation;
+  }
+
+  Future<void> markAllRead() async {
+    final generation = _generation;
+    await ref.read(notificationRepositoryProvider).markAllRead();
+    if (generation == _generation) {
+      ref.read(unreadNotificationsCountProvider.notifier).setCount(0);
       await fetchNotifications();
     }
   }
 }
 
-final notificationsProvider = NotifierProvider<NotificationNotifier, AsyncValue<List<NotificationModel>>>(() {
-  return NotificationNotifier();
-});
-
-final unreadNotificationsCountProvider = Provider<int>((ref) {
-  final notifsAsync = ref.watch(notificationsProvider);
-  return notifsAsync.maybeWhen(
-    data: (list) => list.where((item) => !item.isRead).length,
-    orElse: () => 0,
-  );
-});
+final notificationsProvider =
+    NotifierProvider<NotificationNotifier, AsyncValue<List<NotificationModel>>>(
+      NotificationNotifier.new,
+    );

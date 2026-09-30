@@ -49,11 +49,15 @@ class RelatedMenuList extends ConsumerWidget {
                 );
               }
 
-              return ListView.builder(
+              return ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16.0,
+                  vertical: 4.0,
+                ),
                 physics: const BouncingScrollPhysics(),
                 itemCount: filtered.length,
+                separatorBuilder: (context, index) => const SizedBox(width: 14),
                 itemBuilder: (context, index) {
                   final item = filtered[index];
                   return RecommendationMenuCard(
@@ -67,10 +71,14 @@ class RelatedMenuList extends ConsumerWidget {
                 },
               );
             },
-            loading: () => ListView.builder(
+            loading: () => ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16.0,
+                vertical: 4.0,
+              ),
               itemCount: 3,
+              separatorBuilder: (context, index) => const SizedBox(width: 14),
               itemBuilder: (context, index) => const FoodSkeleton(),
             ),
             error: (err, stack) => const SizedBox.shrink(),

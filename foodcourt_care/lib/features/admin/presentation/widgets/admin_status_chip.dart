@@ -29,12 +29,13 @@ class AdminStatusChip extends StatelessWidget {
           break;
         case 'admin':
           color = Colors.orange;
-          text = 'แอดมิน';
+          text = 'ผู้ดูแลระบบ';
           break;
         case 'vendor':
           color = Colors.teal;
           text = 'ร้านค้า';
           break;
+        case 'member':
         case 'customer':
           color = Colors.blue;
           text = 'ลูกค้า';

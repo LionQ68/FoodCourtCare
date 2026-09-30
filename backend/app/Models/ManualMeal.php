@@ -12,6 +12,15 @@ class ManualMeal extends Model
 
     public function totals(): array
     {
-        return array_map(fn ($value) => round($value * $this->quantity, 2), $this->nutrition_snapshot);
+        $snapshot = $this->nutrition_snapshot ?? [];
+
+        return collect([
+            'energy' => $snapshot['energy'] ?? $snapshot['calories'] ?? 0,
+            'protein' => $snapshot['protein'] ?? 0,
+            'carbohydrate' => $snapshot['carbohydrate'] ?? $snapshot['carbs'] ?? 0,
+            'fat' => $snapshot['fat'] ?? 0,
+            'sugar' => $snapshot['sugar'] ?? 0,
+            'sodium' => $snapshot['sodium'] ?? 0,
+        ])->map(fn ($value) => round((float) $value * $this->quantity, 2))->all();
     }
 }

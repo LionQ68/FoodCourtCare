@@ -19,6 +19,8 @@ class HealthProfileController extends Controller
             return response()->json(null, 404);
         }
 
+        $request->user()->load('diseases');
+
         return new HealthProfileResource($profile);
     }
 
@@ -28,17 +30,46 @@ class HealthProfileController extends Controller
         if (isset($data['weight']) && isset($data['height']) && $data['height'] > 0) {
             $data['bmi'] = round($data['weight'] / (($data['height'] / 100) ** 2), 2);
         }
+        unset($data['diseases'], $data['disease_profiles'], $data['allergens']);
         $profile = $request->user()->healthProfile()->updateOrCreate(
             ['user_id' => $request->user()->id],
             $data
         );
 
-        if ($request->has('diseases')) {
+        if ($request->has('disease_profiles')) {
+            $diseases = Disease::query()
+                ->whereIn('id', collect($request->input('disease_profiles'))->pluck('disease_id'))
+                ->get()
+                ->keyBy('id');
+            $sync = [];
+            foreach ($request->input('disease_profiles', []) as $item) {
+                $disease = $diseases->get((int) $item['disease_id']);
+                $isKidney = $disease?->slug === 'kidney';
+                $stageCode = $isKidney ? ($item['stage_code'] ?? 'unknown') : null;
+                $sync[(int) $item['disease_id']] = [
+                    'severity' => $item['severity'] ?? null,
+                    'stage_system' => $isKidney ? 'KDIGO_2024' : null,
+                    'stage_code' => $stageCode,
+                    'secondary_stage_code' => $isKidney ? ($item['secondary_stage_code'] ?? 'unknown') : null,
+                    'dialysis_status' => $isKidney
+                        ? ($item['dialysis_status'] ?? ($stageCode === 'G5D' ? 'unknown' : 'none'))
+                        : null,
+                    'clinician_confirmed' => (bool) ($item['clinician_confirmed'] ?? false),
+                    'clinical_metadata' => isset($item['clinical_metadata'])
+                        ? json_encode($item['clinical_metadata'], JSON_UNESCAPED_UNICODE)
+                        : null,
+                    'verified_at' => ($item['clinician_confirmed'] ?? false) ? now() : null,
+                ];
+            }
+            $request->user()->diseases()->sync($sync);
+        } elseif ($request->has('diseases')) {
             $request->user()->diseases()->sync($request->input('diseases'));
         }
         if ($request->has('allergens')) {
             $request->user()->allergens()->sync($request->input('allergens'));
         }
+
+        $request->user()->load('diseases');
 
         return new HealthProfileResource($profile);
     }

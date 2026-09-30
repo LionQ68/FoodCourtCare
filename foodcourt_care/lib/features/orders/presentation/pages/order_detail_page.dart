@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../theme/app_theme.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
+import '../order_review_route.dart';
 import '../providers/orders_provider.dart';
 import '../widgets/order_status_chip.dart';
 import '../widgets/queue_card.dart';
@@ -298,6 +299,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
           final isCancelable =
               order.status.toLowerCase() == 'pending' ||
               order.status.toLowerCase() == 'paid';
+          final reviewRoute = orderReviewVendorRoute(order);
 
           return Scaffold(
             backgroundColor: const Color(0xFFF9FAFB),
@@ -415,6 +417,65 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                   const SizedBox(height: 16),
 
                   OrderReceiptCard(order: order),
+                  if (order.status.toLowerCase() == 'completed') ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.star_rounded,
+                            color: Color(0xFFFBBF24),
+                            size: 30,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  order.review == null
+                                      ? 'อาหารเป็นอย่างไรบ้าง?'
+                                      : 'คะแนนของคุณ ${order.review!.rating}/5${order.review!.isEdited ? ' • แก้ไขแล้ว' : ''}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.textDarkGray,
+                                  ),
+                                ),
+                                const Text(
+                                  'ความคิดเห็นของคุณช่วยให้ร้านพัฒนาได้ดีขึ้น',
+                                  style: TextStyle(
+                                    color: AppTheme.textMediumGray,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          OutlinedButton(
+                            onPressed: reviewRoute == null
+                                ? null
+                                : () => context.push(reviewRoute),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.primaryColor,
+                              side: const BorderSide(
+                                color: AppTheme.primaryColor,
+                              ),
+                            ),
+                            child: Text(
+                              order.review == null ? 'ให้คะแนน' : 'แก้ไข',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 32),
 
                   if (isCancelable) ...[

@@ -97,7 +97,14 @@ class CartItemCard extends ConsumerWidget {
     return Dismissible(
       key: ValueKey('cart_dismiss_${item.id}'),
       direction: DismissDirection.endToStart,
-      onDismissed: (direction) => onDelete(),
+      // Treat the swipe as a delete request, but never let Dismissible enter
+      // its terminal dismissed state. The cart notifier removes the item from
+      // its source list synchronously, so this widget is disposed by the
+      // parent rebuild without triggering Flutter's dismissed-tree assertion.
+      confirmDismiss: (direction) async {
+        onDelete();
+        return false;
+      },
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),

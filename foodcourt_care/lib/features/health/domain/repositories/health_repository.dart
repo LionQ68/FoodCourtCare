@@ -14,6 +14,8 @@ abstract class HealthRepository {
     String? gender,
     String? activityLevel,
     List<int>? diseases,
+    List<Map<String, dynamic>>? diseaseProfiles,
+    String? sexForNutrition,
     List<int>? allergens,
   });
   Future<void> addDisease(int diseaseId);

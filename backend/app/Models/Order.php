@@ -71,6 +71,11 @@ class Order extends Model
         return $this->belongsTo(Payment::class);
     }
 
+    public function review()
+    {
+        return $this->hasOne(Review::class);
+    }
+
     public function kitchenTickets()
     {
         return $this->hasMany(KitchenTicket::class, 'order_id');

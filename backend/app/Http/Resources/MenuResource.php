@@ -26,6 +26,10 @@ class MenuResource extends JsonResource
             'image' => $rawImage,
             'image_url' => $imageUrl,
             'thumbnail' => $imageUrl,
+            // Keep the persisted value available to management forms. The
+            // customer-facing cook_time can intentionally be 0 for batch
+            // recipes that are ready to serve.
+            'cook_time_minutes' => $this->cook_time_minutes,
             'cook_time' => $isReadyToServe ? 0 : $this->cook_time_minutes,
             'is_ready_to_serve' => $isReadyToServe,
             'recipe_type' => $isReadyToServe ? 'batch' : ($this->food?->activeRecipe?->recipe_type ?? 'per_serving'),
@@ -48,6 +52,14 @@ class MenuResource extends JsonResource
                 : null,
             'category_id' => $this->food?->category_id,
             'category' => $this->food?->category,
+            'food' => $this->food ? [
+                'id' => $this->food->id,
+                'name' => $this->food->name,
+                'default_image' => $this->food->default_image,
+                'image' => $this->food->default_image,
+                'image_path' => $this->food->default_image,
+                'image_url' => ImagePathNormalizer::normalize($this->food->default_image, $request->getSchemeAndHttpHost()),
+            ] : null,
             'status' => $this->status ?? 'active',
             'approval_status' => $this->approval_status ?? 'approved',
             'created_at' => $this->created_at,

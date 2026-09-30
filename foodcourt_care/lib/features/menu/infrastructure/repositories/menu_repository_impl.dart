@@ -5,6 +5,7 @@ import '../../../../core/cache/cache_service.dart';
 import '../../domain/models/category.dart';
 import '../../domain/models/vendor_menu.dart';
 import '../../domain/models/menu_nutrition_impact.dart';
+import '../../domain/models/menu_ingredient_nutrition.dart';
 import '../../domain/models/option_group.dart';
 import '../../domain/repositories/menu_repository.dart';
 
@@ -265,6 +266,20 @@ class MenuRepositoryImpl implements MenuRepository {
     return MenuNutritionImpact.fromJson(
       Map<String, dynamic>.from(response.data as Map),
     );
+  }
+
+  @override
+  Future<MenuIngredientNutritionBreakdown> getMenuIngredientNutrition(
+    int id,
+  ) async {
+    final response = await _apiClient.dio.get(
+      '/menus/$id/ingredients-nutrition',
+    );
+    final rawData = Map<String, dynamic>.from(response.data as Map);
+    final data = rawData['data'] is Map
+        ? Map<String, dynamic>.from(rawData['data'] as Map)
+        : rawData;
+    return MenuIngredientNutritionBreakdown.fromJson(data);
   }
 
   @override

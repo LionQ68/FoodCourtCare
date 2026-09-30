@@ -10,6 +10,7 @@ class NutritionSource extends Model
     use HasFactory;
 
     protected $fillable = [
+        'code',
         'name',
         'publisher',
         'website',
@@ -29,5 +30,10 @@ class NutritionSource extends Model
     public function versions()
     {
         return $this->hasMany(FoodVersion::class, 'nutrition_source_id');
+    }
+
+    public function ingredientReferences()
+    {
+        return $this->hasMany(IngredientSourceReference::class, 'nutrition_source_id');
     }
 }

@@ -15,26 +15,33 @@ final class ImagePathNormalizer
             return null;
         }
 
+        $applicationUrl = rtrim($applicationUrl, '/');
+
         if (preg_match('#^https?://#i', $normalized) === 1) {
+            $legacyStoragePrefix = $applicationUrl.'/storage/';
+            if (str_starts_with($normalized, $legacyStoragePrefix)) {
+                return $applicationUrl.'/api/media/'.ltrim(substr($normalized, strlen($legacyStoragePrefix)), '/');
+            }
+
             return $normalized;
         }
 
         $normalized = ltrim($normalized, '/');
 
         if (str_starts_with($normalized, 'storage/')) {
-            return rtrim($applicationUrl, '/').'/storage/'.ltrim(substr($normalized, 8), '/');
+            return $applicationUrl.'/api/media/'.ltrim(substr($normalized, 8), '/');
         }
 
         if (str_starts_with($normalized, 'public/')) {
             if ($normalized === 'public/payment-qr/default_vendor_payment_qr.jpg') {
-                return rtrim($applicationUrl, '/').'/api/payment-qr/default';
+                return $applicationUrl.'/api/payment-qr/default';
             }
 
-            return rtrim($applicationUrl, '/').'/'.ltrim(substr($normalized, 7), '/');
+            return $applicationUrl.'/'.ltrim(substr($normalized, 7), '/');
         }
 
         if (self::isPublicStoragePath($normalized)) {
-            return rtrim($applicationUrl, '/').'/storage/'.$normalized;
+            return $applicationUrl.'/api/media/'.$normalized;
         }
 
         $segments = array_values(array_filter(explode('/', $normalized), static fn (string $segment): bool => $segment !== ''));

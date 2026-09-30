@@ -11,7 +11,20 @@ import '../../../home/presentation/widgets/home_skeleton.dart';
 import '../../../checkout/presentation/providers/checkout_provider.dart';
 import '../../../vendor/presentation/providers/cart_nutrition_provider.dart';
 import '../../../vendor/domain/models/cart_nutrition_preview.dart';
-import '../../domain/models/cart_item.dart';
+
+bool isNutritionWarningRecommendation(String recommendation) {
+  final normalized = recommendation.toLowerCase();
+  const warningPhrases = [
+    'เกินปริมาณ',
+    'เกินเป้าหมาย',
+    'สูงเกิน',
+    'ควรหลีกเลี่ยง',
+    'ควรลด',
+    'ควรจำกัด',
+    'ควรระวัง',
+  ];
+  return warningPhrases.any(normalized.contains);
+}
 
 class CartPage extends ConsumerStatefulWidget {
   const CartPage({super.key});
@@ -48,12 +61,20 @@ class _CartPageState extends ConsumerState<CartPage> {
     }
   }
 
-  void _handleDeleteItem(dynamic item) {
+  Future<void> _handleDeleteItem(dynamic item) async {
     try {
       final itemId = int.tryParse(item.id.toString()) ?? 0;
-      ref.read(cartProvider.notifier).removeFromCart(itemId);
+      await ref.read(cartProvider.notifier).removeFromCart(itemId);
     } catch (e, stack) {
       debugPrint('Error deleting item: $e\n$stack');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ลบรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
     }
   }
 
@@ -69,7 +90,7 @@ class _CartPageState extends ConsumerState<CartPage> {
         _isCheckingOut = false;
       });
       if (success) {
-        // Also refresh cart since backend clears cart after checkout creation
+        // Keep the checkout items visible until every payment succeeds.
         ref.read(cartProvider.notifier).refreshCart(showLoading: false);
         context.push('/checkout');
       } else {
@@ -549,20 +570,25 @@ class _CartPageState extends ConsumerState<CartPage> {
                 ),
                 const SizedBox(height: 8),
                 ...preview.recommendations.map((rec) {
-                  final String cleanRec = rec.replaceAll('✓', '').trim();
+                  final isWarning = isNutritionWarningRecommendation(rec);
+                  final cleanRec = rec
+                      .replaceAll(RegExp(r'^[✓!⚠️\s]+'), '')
+                      .trim();
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4.0),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          '✓ ',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green,
-                          ),
+                        Icon(
+                          isWarning
+                              ? Icons.warning_amber_rounded
+                              : Icons.check_rounded,
+                          size: 17,
+                          color: isWarning
+                              ? const Color(0xFFF59E0B)
+                              : const Color(0xFF22A447),
                         ),
+                        const SizedBox(width: 5),
                         Expanded(
                           child: Text(
                             cleanRec,
@@ -577,170 +603,6 @@ class _CartPageState extends ConsumerState<CartPage> {
                     ),
                   );
                 }),
-              ],
-
-              // เมนูทางเลือกเพื่อสุขภาพ
-              if (preview.healthyAlternative != null) ...[
-                const Divider(height: 32),
-                const Text(
-                  'เมนูทางเลือกเพื่อสุขภาพ',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textDarkGray,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.green[50],
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.green[200]!),
-                  ),
-                  child: Column(
-                    children: [
-                      const Text(
-                        'เปลี่ยน',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textMediumGray,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        preview.healthyAlternative!.originalName,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textDarkGray,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Icon(
-                        Icons.arrow_downward_rounded,
-                        color: AppTheme.textMediumGray,
-                        size: 18,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        preview.healthyAlternative!.alternativeName,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // การเปลี่ยนแปลงพลังงานและโปรตีน
-                      Text(
-                        'พลังงาน ${preview.healthyAlternative!.caloriesDiff > 0 ? "+" : ""}${preview.healthyAlternative!.caloriesDiff} kcal',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: preview.healthyAlternative!.caloriesDiff <= 0
-                              ? Colors.green
-                              : Colors.redAccent,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'โปรตีน ${preview.healthyAlternative!.proteinDiff > 0 ? "+" : ""}${preview.healthyAlternative!.proteinDiff} g',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: preview.healthyAlternative!.proteinDiff >= 0
-                              ? Colors.green
-                              : Colors.redAccent,
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-                      const Text(
-                        'คะแนนโภชนาการ',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textMediumGray,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${preview.healthyAlternative!.scoreBefore} → ${preview.healthyAlternative!.scoreAfter}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green,
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: 140,
-                        height: 36,
-                        child: ElevatedButton(
-                          onPressed: () async {
-                            final cartItems = ref.read(cartProvider).items;
-                            CartItem? originalItem;
-                            for (final item in cartItems) {
-                              if (item.vendorMenuId ==
-                                  preview.healthyAlternative!.originalMenuId) {
-                                originalItem = item;
-                                break;
-                              }
-                            }
-                            if (originalItem != null) {
-                              await ref
-                                  .read(cartProvider.notifier)
-                                  .removeFromCart(originalItem.id);
-                              await ref
-                                  .read(cartProvider.notifier)
-                                  .addToCart(
-                                    vendorMenuId: preview
-                                        .healthyAlternative!
-                                        .alternativeMenuId,
-                                    quantity: originalItem.quantity,
-                                    note: originalItem.note,
-                                    selectedOptions:
-                                        originalItem.selectedOptions,
-                                  );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'สลับเมนูทางเลือกเพื่อสุขภาพสำเร็จ!',
-                                    ),
-                                    backgroundColor: Colors.green,
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            elevation: 0,
-                          ),
-                          child: const Text(
-                            'สลับเมนู',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ],
           ),

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Ingredient;
 use App\Models\IngredientAlias;
 use App\Models\IngredientCategory;
+use App\Models\NutrientDefinition;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Vendor;
@@ -268,6 +269,64 @@ class IngredientMasterTest extends TestCase
         $this->assertDatabaseHas('ingredient_aliases', ['alias' => 'Shiitake']);
     }
 
+    public function test_vendor_can_store_and_update_current_flexible_nutrients(): void
+    {
+        $energy = NutrientDefinition::query()->where('code', 'energy')->firstOrFail();
+        $calcium = NutrientDefinition::query()->where('code', 'calcium')->firstOrFail();
+        $payload = [
+            'name' => 'Custom Kale',
+            'name_th' => 'เคลกำหนดเอง',
+            'category_id' => $this->vegCategory->id,
+            'base_unit' => 'g',
+            'display_unit' => 'pack',
+            'weight_per_unit' => 100,
+            'calories_100g' => 49,
+            'protein_100g' => 4.3,
+            'carbs_100g' => 8.8,
+            'fat_100g' => 0.9,
+            'sugar_100g' => 2.3,
+            'sodium_100g' => 38,
+            'nutrition_source' => 'Manual',
+            'is_active' => true,
+            'nutrient_values' => [
+                ['code' => 'energy', 'value' => 49, 'status' => 'available'],
+                ['code' => 'calcium', 'value' => 150, 'status' => 'available'],
+            ],
+        ];
+
+        $response = $this->actingAs($this->vendorUser)
+            ->postJson('/api/vendor/ingredients', $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.display_name', 'เคลกำหนดเอง');
+
+        $ingredientId = $response->json('data.id');
+        $this->assertDatabaseHas('ingredient_nutrient_values', [
+            'ingredient_id' => $ingredientId,
+            'nutrient_definition_id' => $energy->id,
+            'value' => 49,
+            'status' => 'available',
+        ]);
+        $this->assertDatabaseHas('ingredient_nutrient_values', [
+            'ingredient_id' => $ingredientId,
+            'nutrient_definition_id' => $calcium->id,
+            'value' => 150,
+            'status' => 'available',
+        ]);
+        $this->assertSame(26, Ingredient::findOrFail($ingredientId)->nutrientValues()->count());
+
+        $payload['nutrient_values'][1] = [
+            'code' => 'calcium',
+            'value' => null,
+            'status' => 'not_analysed',
+        ];
+        $this->actingAs($this->vendorUser)
+            ->putJson('/api/vendor/ingredients/'.$ingredientId, $payload)
+            ->assertOk()
+            ->assertJsonPath('data.nutrient_values.6.code', 'calcium')
+            ->assertJsonPath('data.nutrient_values.6.value', null)
+            ->assertJsonPath('data.nutrient_values.6.status', 'not_analysed');
+    }
+
     public function test_vendor_cannot_modify_global_ingredient(): void
     {
         $globalIng = Ingredient::whereNull('vendor_id')->first();
@@ -307,6 +366,18 @@ class IngredientMasterTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ownIng->id,
             'name' => 'Updated Garlic',
+        ]);
+        $this->assertDatabaseHas('ingredient_nutrient_values', [
+            'ingredient_id' => $ownIng->id,
+            'nutrient_definition_id' => NutrientDefinition::query()->where('code', 'energy')->value('id'),
+            'value' => 150,
+            'status' => 'available',
+        ]);
+        $this->assertDatabaseHas('ingredient_nutrient_values', [
+            'ingredient_id' => $ownIng->id,
+            'nutrient_definition_id' => NutrientDefinition::query()->where('code', 'sodium')->value('id'),
+            'value' => 17,
+            'status' => 'available',
         ]);
     }
 

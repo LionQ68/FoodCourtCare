@@ -14,6 +14,7 @@ import 'package:dio/dio.dart' show MultipartFile;
 import '../../core/config/app_config.dart';
 import '../../core/utils/image_path_resolver.dart';
 import '../../features/vendor/presentation/utils/ingredient_presentation.dart';
+import '../../features/vendor/domain/models/ingredient_nutrient_definition.dart';
 import '../../theme/app_theme.dart';
 import 'dart:async';
 
@@ -27,7 +28,10 @@ String _resolvedMenuImage(Map<String, dynamic>? menu) {
     source['image_url'],
     food['image_url'],
     source['thumbnail'],
+    food['thumbnail'],
     source['image'],
+    source['image_path'],
+    food['image'],
     food['image_path'],
     food['default_image'],
   ];
@@ -35,11 +39,23 @@ String _resolvedMenuImage(Map<String, dynamic>? menu) {
   for (final candidate in candidates) {
     final value = candidate?.toString().trim() ?? '';
     if (value.isEmpty) continue;
-    final resolved = ImagePathResolver.resolve(
+    var resolved = ImagePathResolver.resolve(
       value,
       apiBaseUrl: AppConfig.apiBaseUrl,
     );
-    if (resolved != null) return resolved;
+    if (resolved != null && resolved.isNotEmpty) {
+      // Fix potential port mismatch (e.g. backend returned http://localhost/storage/... instead of http://127.0.0.1:8000/storage/...)
+      final uri = Uri.tryParse(resolved);
+      if (uri != null && (uri.host == 'localhost' || uri.host == '127.0.0.1')) {
+        final apiUri = Uri.tryParse(AppConfig.apiBaseUrl);
+        if (apiUri != null && apiUri.hasPort && uri.port != apiUri.port) {
+          resolved = uri
+              .replace(host: apiUri.host, port: apiUri.port)
+              .toString();
+        }
+      }
+      return resolved;
+    }
   }
 
   return '';
@@ -444,7 +460,23 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
                 child: VendorSearchBar(
                   controller: _searchController,
                   hintText: 'ค้นหาเมนูอาหารด้วยชื่อหรือรายละเอียด...',
+                  borderColor: const Color.fromARGB(255, 0, 0, 0),
                   onChanged: (val) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: _openMenuTrash,
+                icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+                label: const Text('ถังขยะเมนู'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.textMediumGray,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  side: const BorderSide(color: Color(0xFFE5E7EB)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ],
@@ -465,7 +497,7 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
                         fontSize: 12,
                         color: isSelected
                             ? AppTheme.primaryColor
-                            : AppTheme.textMediumGray,
+                            : const Color.fromARGB(255, 0, 0, 0),
                         fontWeight: isSelected
                             ? FontWeight.bold
                             : FontWeight.normal,
@@ -634,9 +666,10 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
       return;
     }
 
-    final success = await ref
-        .read(vendorAdminProvider.notifier)
-        .saveMenu(menu['id'], {'is_available': isAvailable});
+    final success = await ref.read(vendorAdminProvider.notifier).saveMenu(
+      menu['id'],
+      {'is_available': isAvailable},
+    );
     if (!mounted) return;
     if (!success) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -778,7 +811,7 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
       builder: (context) => VendorDialog(
         title: 'ลบเมนูอาหาร',
         content: const Text(
-          'คุณแน่ใจว่าต้องการลบเมนูนี้ออกจากร้านอาหารของคุณถาวรใช่หรือไม่?\n*เมนูนี้จะไม่สามารถนำกลับคืนมาได้',
+          'คุณต้องการย้ายเมนูนี้ไปยังถังขยะใช่หรือไม่?\nคุณสามารถกู้คืนเมนูได้ภายหลัง',
           style: TextStyle(
             fontSize: 12.5,
             height: 1.4,
@@ -805,14 +838,14 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
                 Navigator.of(context).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('ลบเมนูอาหารสำเร็จ'),
+                    content: Text('ย้ายเมนูไปยังถังขยะแล้ว'),
                     backgroundColor: AppTheme.textDarkGray,
                   ),
                 );
               }
             },
             child: const Text(
-              'ลบออก',
+              'ย้ายไปถังขยะ',
               style: TextStyle(
                 color: Colors.redAccent,
                 fontWeight: FontWeight.bold,
@@ -821,6 +854,220 @@ class _VendorMenusPageState extends ConsumerState<VendorMenusPage> {
           ),
         ],
       ),
+    );
+  }
+
+  void _openMenuTrash() {
+    ref.read(vendorAdminProvider.notifier).fetchDeletedMenus();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => const _MenuTrashDialog(),
+    );
+  }
+}
+
+class _MenuTrashDialog extends ConsumerWidget {
+  const _MenuTrashDialog();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(vendorAdminProvider);
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 700, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3E6),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.delete_sweep_outlined,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ถังขยะเมนู',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textDarkGray,
+                          ),
+                        ),
+                        Text(
+                          'กู้คืนเมนูที่นำออกจากร้านแล้ว',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textMediumGray,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: 'ปิด',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Flexible(
+                child: state.deletedMenus.when(
+                  loading: () => const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(48),
+                      child: CircularProgressIndicator(
+                        color: AppTheme.primaryColor,
+                      ),
+                    ),
+                  ),
+                  error: (error, stack) => VendorErrorCard(
+                    errorMessage: error.toString(),
+                    onRetry: () => ref
+                        .read(vendorAdminProvider.notifier)
+                        .fetchDeletedMenus(),
+                  ),
+                  data: (menus) {
+                    if (menus.isEmpty) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 56),
+                        child: VendorEmptyState(
+                          icon: Icons.delete_outline_rounded,
+                          title: 'ถังขยะยังว่างอยู่',
+                          subtitle: 'เมนูที่นำออกจะแสดงในหน้านี้และกู้คืนได้',
+                        ),
+                      );
+                    }
+
+                    return ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: menus.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+                      itemBuilder: (context, index) {
+                        final menu = menus[index];
+                        final imagePath = _resolvedMenuImage(menu);
+                        final price =
+                            double.tryParse(menu['price']?.toString() ?? '') ??
+                            0;
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 8,
+                          ),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: ImagePathResolver.isRemote(imagePath)
+                                ? Image.network(
+                                    imagePath,
+                                    webHtmlElementStrategy:
+                                        WebHtmlElementStrategy.prefer,
+                                    width: 56,
+                                    height: 56,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        _trashImageFallback(),
+                                  )
+                                : (ImagePathResolver.isAsset(imagePath)
+                                      ? Image.asset(
+                                          imagePath,
+                                          width: 56,
+                                          height: 56,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) =>
+                                              _trashImageFallback(),
+                                        )
+                                      : _trashImageFallback()),
+                          ),
+                          title: Text(
+                            menu['name']?.toString() ?? 'เมนูอาหาร',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textDarkGray,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '฿${price.toStringAsFixed(0)} • เมนูที่นำออกแล้ว',
+                            style: const TextStyle(
+                              color: AppTheme.textMediumGray,
+                              fontSize: 12,
+                            ),
+                          ),
+                          trailing: OutlinedButton.icon(
+                            onPressed: state.isLoading
+                                ? null
+                                : () async {
+                                    final success = await ref
+                                        .read(vendorAdminProvider.notifier)
+                                        .restoreMenu(menu['id'] as int);
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          success
+                                              ? 'กู้คืนเมนูสำเร็จ เมนูยังปิดจำหน่ายอยู่'
+                                              : ref
+                                                        .read(
+                                                          vendorAdminProvider,
+                                                        )
+                                                        .errorMessage ??
+                                                    'ไม่สามารถกู้คืนเมนูได้',
+                                        ),
+                                        backgroundColor: success
+                                            ? AppTheme.textDarkGray
+                                            : Colors.redAccent,
+                                      ),
+                                    );
+                                  },
+                            icon: const Icon(Icons.restore_rounded, size: 18),
+                            label: const Text('กู้คืน'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.primaryColor,
+                              side: const BorderSide(
+                                color: AppTheme.primaryColor,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _trashImageFallback() {
+    return Container(
+      width: 56,
+      height: 56,
+      color: const Color(0xFFF3F4F6),
+      child: const Icon(Icons.fastfood_rounded, color: AppTheme.textLightGray),
     );
   }
 }
@@ -885,6 +1132,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
   String? _selectedVendorId;
   String _recipeType = 'per_serving';
   String? _recipeContextError;
+  String? _generalInfoError;
   bool _requiresIngredientReview = false;
   bool _ingredientReviewAcknowledged = false;
 
@@ -919,10 +1167,15 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
   Map<String, dynamic>? _nutritionPreview;
   Map<String, dynamic>? _batchNutritionPreview;
   Map<String, dynamic>? _nutritionPer100gPreview;
+  List<Map<String, dynamic>> _nutrientValuesPreview = [];
+  List<Map<String, dynamic>> _batchNutrientValuesPreview = [];
+  List<Map<String, dynamic>> _nutrientValuesPer100gPreview = [];
   double? _servingWeightG;
   bool _isLoadingPreview = false;
   String? _previewError;
   List<Map<String, dynamic>> _previewWarnings = [];
+  bool _showBatchNutritionDetails = false;
+  bool _showAdditionalNutrients = false;
 
   List<FoodCategory> get _categoryOptions {
     final raw = ref.watch(categoriesProvider);
@@ -940,7 +1193,10 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
       text: widget.menu?['price']?.toString() ?? '',
     );
     _cookTimeController = TextEditingController(
-      text: widget.menu?['cook_time']?.toString() ?? '10',
+      text:
+          widget.menu?['cook_time_minutes']?.toString() ??
+          widget.menu?['cook_time']?.toString() ??
+          '10',
     );
     _descController = TextEditingController(text: food?['description'] ?? '');
     _yieldServingsController = TextEditingController(text: '1');
@@ -1170,6 +1426,26 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
     return value;
   }
 
+  String? _validateGeneralInfo() {
+    if (_nameController.text.trim().isEmpty) {
+      return 'กรุณาระบุชื่ออาหาร';
+    }
+
+    final price = double.tryParse(_priceController.text.trim()) ?? 0;
+    if (!price.isFinite || price < 0) {
+      return 'ราคาขายต้องเป็นตัวเลขตั้งแต่ 0 บาทขึ้นไป';
+    }
+
+    if (_recipeType != 'batch') {
+      final cookTime = int.tryParse(_cookTimeController.text.trim());
+      if (cookTime == null || cookTime < 1) {
+        return 'เวลารอปรุงต้องเป็นจำนวนเต็มอย่างน้อย 1 นาที';
+      }
+    }
+
+    return null;
+  }
+
   String? _validateRecipeContext() {
     if (_recipeType != 'batch') return null;
     if (_batchYieldServings == null) {
@@ -1235,6 +1511,7 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
     setState(() {
       _recipeType = nextType;
       _recipeContextError = null;
+      _showBatchNutritionDetails = false;
       if (nextType == 'per_serving') {
         _yieldServingsController.text = '1';
         _cookedBatchWeightController.clear();
@@ -1716,6 +1993,9 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
         _nutritionPreview = null;
         _batchNutritionPreview = null;
         _nutritionPer100gPreview = null;
+        _nutrientValuesPreview = [];
+        _batchNutrientValuesPreview = [];
+        _nutrientValuesPer100gPreview = [];
         _servingWeightG = null;
       });
       return;
@@ -1745,6 +2025,15 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
         _nutritionPer100gPreview = per100g is Map<String, dynamic>
             ? per100g
             : null;
+        _nutrientValuesPreview = _parseNutrientValues(
+          preview['nutrient_values'],
+        );
+        _batchNutrientValuesPreview = _parseNutrientValues(
+          preview['batch_nutrient_values'],
+        );
+        _nutrientValuesPer100gPreview = _parseNutrientValues(
+          preview['nutrient_values_per_100g'],
+        );
         _servingWeightG = double.tryParse(
           preview['serving_weight_g']?.toString() ?? '',
         );
@@ -1783,8 +2072,12 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
         _nutritionPreview = null;
         _batchNutritionPreview = null;
         _nutritionPer100gPreview = null;
+        _nutrientValuesPreview = [];
+        _batchNutrientValuesPreview = [];
+        _nutrientValuesPer100gPreview = [];
         _servingWeightG = null;
         _previewWarnings = [];
+        _showAdditionalNutrients = false;
       });
       return;
     }
@@ -1792,6 +2085,16 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
       const Duration(milliseconds: 400),
       () => _fetchNutritionPreview(scheduledGeneration: generation),
     );
+  }
+
+  List<Map<String, dynamic>> _parseNutrientValues(dynamic raw) {
+    if (raw is! List) return [];
+
+    return raw
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where((item) => (item['code']?.toString() ?? '').isNotEmpty)
+        .toList();
   }
 
   List<String> get _selectedIngredientUnits {
@@ -1889,7 +2192,19 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
                         ElevatedButton.icon(
                           onPressed: () {
                             if (_currentStep == 1) {
-                              if (_nameController.text.trim().isEmpty) return;
+                              final generalInfoError = _validateGeneralInfo();
+                              if (generalInfoError != null) {
+                                setState(
+                                  () => _generalInfoError = generalInfoError,
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(generalInfoError),
+                                    backgroundColor: Colors.redAccent,
+                                  ),
+                                );
+                                return;
+                              }
                               final contextError = _validateRecipeContext();
                               if (contextError != null) {
                                 setState(
@@ -2319,9 +2634,20 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
                     )
                   else
                     TextField(
+                      key: const ValueKey('menu-cook-time-input'),
                       controller: _cookTimeController,
                       keyboardType: TextInputType.number,
-                      decoration: _buildDecoration('นาที'),
+                      onChanged: (_) {
+                        if (_generalInfoError != null) {
+                          setState(() => _generalInfoError = null);
+                        }
+                      },
+                      decoration: _buildDecoration('นาที').copyWith(
+                        errorText:
+                            _generalInfoError?.contains('เวลารอปรุง') == true
+                            ? _generalInfoError
+                            : null,
+                      ),
                     ),
                 ],
               ),
@@ -3014,21 +3340,6 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
       );
     }
 
-    final cal =
-        double.tryParse(_nutritionPreview!['calories']?.toString() ?? '0') ??
-        0.0;
-    final prot =
-        double.tryParse(_nutritionPreview!['protein']?.toString() ?? '0') ??
-        0.0;
-    final carbs =
-        double.tryParse(_nutritionPreview!['carbs']?.toString() ?? '0') ?? 0.0;
-    final fat =
-        double.tryParse(_nutritionPreview!['fat']?.toString() ?? '0') ?? 0.0;
-    final sugar =
-        double.tryParse(_nutritionPreview!['sugar']?.toString() ?? '0') ?? 0.0;
-    final sod =
-        double.tryParse(_nutritionPreview!['sodium']?.toString() ?? '0') ?? 0.0;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -3105,13 +3416,6 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'โภชนาการทั้ง Batch',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          _buildNutritionTilesFromMap(_batchNutritionPreview ?? const {}),
-          const Divider(height: 28),
-          const Text(
             'เฉลี่ยต่อ 1 จาน',
             style: TextStyle(
               fontSize: 12,
@@ -3123,71 +3427,11 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
         ],
 
         // Macros Detail List
-        _buildMacroNutritionTile(
-          'พลังงานทั้งหมด (Calories)',
-          cal,
-          'kcal',
-          800,
-          Colors.orange,
-        ),
-        _buildMacroNutritionTile(
-          'โปรตีน (Protein)',
-          prot,
-          'g',
-          50,
-          Colors.redAccent,
-        ),
-        _buildMacroNutritionTile(
-          'คาร์โบไฮเดรต (Carbohydrate)',
-          carbs,
-          'g',
-          100,
-          Colors.blue,
-        ),
-        _buildMacroNutritionTile(
-          'ไขมันทั้งหมด (Fat)',
-          fat,
-          'g',
-          30,
-          Colors.amber,
-        ),
-        _buildMacroNutritionTile('น้ำตาล (Sugar)', sugar, 'g', 24, Colors.pink),
-        _buildMacroNutritionTile(
-          'โซเดียม (Sodium)',
-          sod,
-          'mg',
-          2000,
-          Colors.purple,
-        ),
+        _buildPerServingNutritionTiles(),
 
-        if (_recipeType == 'batch' && _cookedBatchWeightG != null) ...[
-          const Divider(height: 28),
-          Text(
-            'น้ำหนักหลังปรุงทั้งหมด: ${_cookedBatchWeightG!.toStringAsFixed(2)} g',
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'น้ำหนักเฉลี่ยต่อจาน: ${_servingWeightG?.toStringAsFixed(2) ?? '-'} g',
-            style: const TextStyle(fontSize: 11.5),
-          ),
+        if (_recipeType == 'batch') ...[
           const SizedBox(height: 12),
-          const Text(
-            'โภชนาการต่อ 100 กรัม',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          ),
-          _buildNutritionTilesFromMap(_nutritionPer100gPreview ?? const {}),
-        ] else if (_recipeType == 'batch') ...[
-          const Divider(height: 28),
-          const Text(
-            'ยังไม่มีข้อมูลโภชนาการต่อ 100 กรัม เพราะไม่ได้ระบุน้ำหนักอาหารหลังปรุงทั้ง Batch',
-            key: ValueKey('batch-per100g-unavailable'),
-            style: TextStyle(
-              fontSize: 10.5,
-              height: 1.4,
-              color: AppTheme.textMediumGray,
-            ),
-          ),
+          _buildBatchNutritionDetails(),
         ],
 
         const SizedBox(height: 16),
@@ -3204,12 +3448,13 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
 
   Widget _buildMacroNutritionTile(
     String name,
-    double val,
+    double? val,
     String unit,
     double referenceMax,
-    Color color,
-  ) {
-    final progress = (val / referenceMax).clamp(0.0, 1.0);
+    Color color, {
+    bool isPartial = false,
+  }) {
+    final progress = val == null ? 0.0 : (val / referenceMax).clamp(0.0, 1.0);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Column(
@@ -3226,12 +3471,29 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
                   color: AppTheme.textDarkGray,
                 ),
               ),
-              Text(
-                '${val.toStringAsFixed(1)} $unit',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    val == null
+                        ? 'ไม่มีข้อมูลวิเคราะห์'
+                        : '${_formatNutritionNumber(val)} $unit',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: val == null ? AppTheme.textMediumGray : null,
+                    ),
+                  ),
+                  if (val != null && isPartial)
+                    const Text(
+                      'ข้อมูลบางส่วน',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.primaryColor,
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
@@ -3250,54 +3512,378 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
     );
   }
 
-  Widget _buildNutritionTilesFromMap(Map<String, dynamic> nutrition) {
-    double value(String key) =>
-        double.tryParse(nutrition[key]?.toString() ?? '0') ?? 0;
+  Widget _buildPerServingNutritionTiles() {
+    return Column(
+      children: [
+        _buildPrimaryNutritionTiles(
+          _nutritionPreview ?? const {},
+          _nutrientValuesPreview,
+          referenceScale: 1,
+        ),
+        if (_additionalNutrients(_nutrientValuesPreview).isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('menu-toggle-additional-nutrients'),
+              onPressed: () => setState(() {
+                _showAdditionalNutrients = !_showAdditionalNutrients;
+              }),
+              icon: Icon(
+                _showAdditionalNutrients
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+              ),
+              label: Text(
+                _showAdditionalNutrients
+                    ? 'ซ่อนรายละเอียดเพิ่มเติม'
+                    : 'ดูรายละเอียดเพิ่มเติม',
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.primaryColor,
+                side: BorderSide(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.65),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                textStyle: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          if (_showAdditionalNutrients) ...[
+            const SizedBox(height: 12),
+            _buildAdditionalNutrientGrid(
+              _nutrientValuesPreview,
+              key: const ValueKey('menu-additional-nutrients'),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
 
+  String _formatNutritionNumber(double value) {
+    if (value == value.truncateToDouble()) return value.toInt().toString();
+    if (value.abs() < 1) return value.toStringAsFixed(2);
+    return value.toStringAsFixed(1);
+  }
+
+  Map<String, dynamic>? _nutrientByCode(
+    List<Map<String, dynamic>> nutrients,
+    String code,
+  ) {
+    for (final nutrient in nutrients) {
+      if (nutrient['code']?.toString() == code) return nutrient;
+    }
+    return null;
+  }
+
+  double? _displayedNutritionValue(
+    Map<String, dynamic> legacy,
+    List<Map<String, dynamic>> nutrients,
+    String code,
+    String legacyKey,
+  ) {
+    if (nutrients.isNotEmpty) {
+      final nutrient = _nutrientByCode(nutrients, code);
+      if (nutrient?['value'] == null) return null;
+      return double.tryParse(nutrient!['value'].toString());
+    }
+
+    return double.tryParse(legacy[legacyKey]?.toString() ?? '');
+  }
+
+  bool _isPartialNutritionValue(
+    List<Map<String, dynamic>> nutrients,
+    String code,
+  ) {
+    return _nutrientByCode(nutrients, code)?['status']?.toString() == 'partial';
+  }
+
+  Widget _buildPrimaryNutritionTiles(
+    Map<String, dynamic> legacy,
+    List<Map<String, dynamic>> nutrients, {
+    required double referenceScale,
+  }) {
     return Column(
       children: [
         _buildMacroNutritionTile(
-          'พลังงาน (Calories)',
-          value('calories'),
+          'พลังงานทั้งหมด (Calories)',
+          _displayedNutritionValue(legacy, nutrients, 'energy', 'calories'),
           'kcal',
-          10000,
+          800 * referenceScale,
           Colors.orange,
+          isPartial: _isPartialNutritionValue(nutrients, 'energy'),
         ),
         _buildMacroNutritionTile(
           'โปรตีน (Protein)',
-          value('protein'),
+          _displayedNutritionValue(legacy, nutrients, 'protein', 'protein'),
           'g',
-          500,
+          50 * referenceScale,
           Colors.redAccent,
+          isPartial: _isPartialNutritionValue(nutrients, 'protein'),
         ),
         _buildMacroNutritionTile(
           'คาร์โบไฮเดรต (Carbohydrate)',
-          value('carbs'),
+          _displayedNutritionValue(legacy, nutrients, 'carbohydrate', 'carbs'),
           'g',
-          1000,
+          100 * referenceScale,
           Colors.blue,
+          isPartial: _isPartialNutritionValue(nutrients, 'carbohydrate'),
         ),
         _buildMacroNutritionTile(
           'ไขมันทั้งหมด (Fat)',
-          value('fat'),
+          _displayedNutritionValue(legacy, nutrients, 'fat', 'fat'),
           'g',
-          500,
+          30 * referenceScale,
           Colors.amber,
+          isPartial: _isPartialNutritionValue(nutrients, 'fat'),
         ),
         _buildMacroNutritionTile(
           'น้ำตาล (Sugar)',
-          value('sugar'),
+          _displayedNutritionValue(legacy, nutrients, 'sugar', 'sugar'),
           'g',
-          500,
+          24 * referenceScale,
           Colors.pink,
+          isPartial: _isPartialNutritionValue(nutrients, 'sugar'),
         ),
         _buildMacroNutritionTile(
           'โซเดียม (Sodium)',
-          value('sodium'),
+          _displayedNutritionValue(legacy, nutrients, 'sodium', 'sodium'),
           'mg',
-          20000,
+          2000 * referenceScale,
           Colors.purple,
+          isPartial: _isPartialNutritionValue(nutrients, 'sodium'),
         ),
+      ],
+    );
+  }
+
+  List<Map<String, dynamic>> _additionalNutrients(
+    List<Map<String, dynamic>> nutrients,
+  ) {
+    return nutrients
+        .where(
+          (item) => !primaryIngredientNutrientCodes.contains(
+            item['code']?.toString(),
+          ),
+        )
+        .toList();
+  }
+
+  Widget _buildAdditionalNutrientGrid(
+    List<Map<String, dynamic>> nutrients, {
+    Key? key,
+  }) {
+    final additional = _additionalNutrients(nutrients);
+    return LayoutBuilder(
+      key: key,
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 520 ? 2 : 1;
+        const spacing = 10.0;
+        final width =
+            (constraints.maxWidth - spacing * (columns - 1)) / columns;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final nutrient in additional)
+              Container(
+                width: width,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF9FAFB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text:
+                                  nutrient['name_th']?.toString() ??
+                                  nutrient['code']?.toString() ??
+                                  '-',
+                            ),
+                            if ((nutrient['name']?.toString() ?? '').isNotEmpty)
+                              TextSpan(
+                                text: ' (${nutrient['name']})',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTheme.textMediumGray,
+                                ),
+                              ),
+                          ],
+                        ),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textDarkGray,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _nutrientDisplayValue(nutrient),
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                        color: nutrient['value'] == null
+                            ? AppTheme.textMediumGray
+                            : AppTheme.primaryColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _nutrientDisplayValue(Map<String, dynamic> nutrient) {
+    final status = nutrient['status']?.toString() ?? 'not_analysed';
+    final value = double.tryParse(nutrient['value']?.toString() ?? '');
+    if (value == null) {
+      return status == 'trace' ? 'พบเล็กน้อย' : 'ไม่มีข้อมูล';
+    }
+    final unit = nutrient['unit']?.toString() ?? '';
+    final partialLabel = status == 'partial' ? ' (บางส่วน)' : '';
+    return '${_formatNutritionNumber(value)}${unit.isEmpty ? '' : ' $unit'}$partialLabel';
+  }
+
+  Widget _buildBatchNutritionDetails() {
+    return Material(
+      color: const Color(0xFFF9FAFB),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE5E7EB)),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: const ValueKey('batch-nutrition-details-toggle'),
+          initiallyExpanded: _showBatchNutritionDetails,
+          onExpansionChanged: (expanded) {
+            setState(() => _showBatchNutritionDetails = expanded);
+          },
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          leading: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: AppTheme.primaryColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.analytics_outlined,
+              size: 19,
+              color: AppTheme.primaryColor,
+            ),
+          ),
+          title: Text(
+            _showBatchNutritionDetails
+                ? 'ซ่อนข้อมูลโภชนาการเพิ่มเติม'
+                : 'ดูข้อมูลโภชนาการเพิ่มเติม',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textDarkGray,
+            ),
+          ),
+          subtitle: const Text(
+            'โภชนาการทั้ง Batch น้ำหนักหลังปรุง และข้อมูลต่อ 100 กรัม',
+            style: TextStyle(fontSize: 9.5, color: AppTheme.textMediumGray),
+          ),
+          children: [
+            Column(
+              key: const ValueKey('batch-nutrition-details-content'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(height: 8),
+                const SizedBox(height: 8),
+                const Text(
+                  'โภชนาการทั้ง Batch',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textDarkGray,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                _buildNutritionTilesFromMap(
+                  _batchNutritionPreview ?? const {},
+                  _batchNutrientValuesPreview,
+                ),
+                const Divider(height: 24),
+                if (_cookedBatchWeightG != null) ...[
+                  Text(
+                    'น้ำหนักหลังปรุงทั้งหมด: ${_cookedBatchWeightG!.toStringAsFixed(2)} g',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'น้ำหนักเฉลี่ยต่อจาน: ${_servingWeightG?.toStringAsFixed(2) ?? '-'} g',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'โภชนาการต่อ 100 กรัม',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  _buildNutritionTilesFromMap(
+                    _nutritionPer100gPreview ?? const {},
+                    _nutrientValuesPer100gPreview,
+                  ),
+                ] else
+                  const Text(
+                    'ยังไม่มีข้อมูลโภชนาการต่อ 100 กรัม เพราะไม่ได้ระบุน้ำหนักอาหารหลังปรุงทั้ง Batch',
+                    key: ValueKey('batch-per100g-unavailable'),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      height: 1.4,
+                      color: AppTheme.textMediumGray,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNutritionTilesFromMap(
+    Map<String, dynamic> nutrition,
+    List<Map<String, dynamic>> nutrientValues,
+  ) {
+    return Column(
+      children: [
+        _buildPrimaryNutritionTiles(
+          nutrition,
+          nutrientValues,
+          referenceScale: 10,
+        ),
+        if (_additionalNutrients(nutrientValues).isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _buildAdditionalNutrientGrid(nutrientValues),
+        ],
       ],
     );
   }
@@ -3444,23 +4030,19 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
                     color: AppTheme.textDarkGray,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildNutritionSummaryBadge(
-                      'แคลอรี่',
-                      '${_nutritionPreview!['calories']} kcal',
-                    ),
-                    _buildNutritionSummaryBadge(
-                      'โปรตีน',
-                      '${_nutritionPreview!['protein']} g',
-                    ),
-                    _buildNutritionSummaryBadge(
-                      'โซเดียม',
-                      '${_nutritionPreview!['sodium']} mg',
-                    ),
-                  ],
+                const SizedBox(height: 8),
+                Container(
+                  key: const ValueKey('step4-nutrition-summary'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: _buildPerServingNutritionTiles(),
                 ),
               ],
             ],
@@ -3495,37 +4077,6 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
                 fontWeight: FontWeight.bold,
                 color: AppTheme.textDarkGray,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNutritionSummaryBadge(String title, String val) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-      ),
-      child: Column(
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 9.5,
-              color: AppTheme.textLightGray,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            val,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.textDarkGray,
             ),
           ),
         ],
@@ -3573,13 +4124,34 @@ class _MenuWizardDialogState extends ConsumerState<MenuWizardDialog> {
   Future<void> _saveMenuAndRecipe() async {
     final name = _nameController.text.trim();
     final price = double.tryParse(_priceController.text) ?? 0.0;
-    final cookTime = int.tryParse(_cookTimeController.text) ?? 10;
+    final parsedCookTime = int.tryParse(_cookTimeController.text.trim());
+    final cookTime = _recipeType == 'batch'
+        ? ((parsedCookTime ?? 1) < 1 ? 1 : parsedCookTime!)
+        : (parsedCookTime ?? 0);
     final desc = _descController.text.trim();
 
-    if (name.isEmpty ||
-        price < 0 ||
-        cookTime < 1 ||
-        _draftIngredients.isEmpty) {
+    final generalInfoError = _validateGeneralInfo();
+    if (generalInfoError != null) {
+      setState(() {
+        _generalInfoError = generalInfoError;
+        _currentStep = 1;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(generalInfoError),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (_draftIngredients.isEmpty) {
+      setState(() => _currentStep = 2);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('กรุณาระบุวัตถุดิบในสูตรอาหารอย่างน้อย 1 รายการ'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
       return;
     }
     final contextError = _validateRecipeContext();

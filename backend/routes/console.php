@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('kitchen:metrics')->hourly();
+Schedule::command('notifications:deliver')->everyMinute()->withoutOverlapping();
+Schedule::command('notifications:push')->everyMinute()->withoutOverlapping();

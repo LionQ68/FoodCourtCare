@@ -3,12 +3,15 @@
 namespace App\Services;
 
 use App\Models\CheckoutSession;
+use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Queue;
+use App\Models\Vendor;
 use App\Models\VendorMenu;
 use App\Services\Payments\PaymentProviderInterface;
 use App\Services\Payments\TransferReceiver;
+use App\Services\Payments\VendorTransferReceiver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -171,23 +174,18 @@ class PaymentService
 
     public function createTransferPayments(string $uuid): Collection
     {
-        if (config('services.slip_verification.mode') !== 'image_ocr') {
-            return $this->createCentralTransferPayment($uuid);
-        }
         return DB::transaction(function () use ($uuid) {
             $session = CheckoutSession::where('uuid', $uuid)->lockForUpdate()->firstOrFail();
             $existing = Payment::where('checkout_session_id', $session->id)->get();
             if ($existing->isNotEmpty()) {
-                if (! $existing->every(fn ($p) => data_get($p->raw_payload, 'flow') === 'vendor_transfer_ocr_v1')) {
+                if (! $existing->every(fn ($p) => in_array(data_get($p->raw_payload, 'flow'), ['vendor_transfer_ocr_v1', 'vendor_transfer_review_v1'], true))) {
                     throw ValidationException::withMessages(['payment' => ['รายการนี้ใช้รูปแบบชำระเงินเดิม หากโอนแล้วอย่าโอนซ้ำ กรุณาติดต่อผู้ดูแล']]);
                 }
+
                 return $existing;
             }
             if ($session->status !== 'draft' || now()->gt($session->expires_at)) {
                 throw ValidationException::withMessages(['checkout' => ['รายการเช็คเอาต์หมดอายุหรือไม่ได้รอชำระเงิน']]);
-            }
-            if (! is_file(base_path('ocr/node_modules/tesseract.js/package.json'))) {
-                throw ValidationException::withMessages(['payment' => ['ยังไม่ได้ติดตั้ง OCR กรุณาให้ผู้ดูแลติดตั้งก่อนรับโอนเงิน']]);
             }
             $groups = $session->items->groupBy(fn ($item) => $item->vendorMenu->vendor_id)->sortKeys();
             $subtotal = (float) $session->items->sum('subtotal');
@@ -197,8 +195,8 @@ class PaymentService
             $payments = collect();
             $cumulative = $allocated = $allocatedTax = 0;
             foreach ($groups as $vendorId => $items) {
-                $vendor = \App\Models\Vendor::lockForUpdate()->findOrFail($vendorId);
-                $receiver = \App\Services\Payments\VendorTransferReceiver::snapshot($vendor);
+                $vendor = Vendor::lockForUpdate()->findOrFail($vendorId);
+                $receiver = VendorTransferReceiver::snapshot($vendor);
                 $part = (float) $items->sum('subtotal');
                 $cumulative += $part;
                 $totalCents = (int) round((float) $session->grand_total * 100 * $cumulative / $subtotal);
@@ -206,14 +204,15 @@ class PaymentService
                 $pricing = ['subtotal' => $part, 'vat' => ($taxCents - $allocatedTax) / 100, 'grand_total' => ($totalCents - $allocated) / 100];
                 $payments->push(Payment::create([
                     'checkout_session_id' => $session->id, 'vendor_id' => $vendorId,
-                    'provider' => 'image_ocr', 'provider_reference' => 'vendor_transfer_'.Str::uuid(),
+                    'provider' => 'vendor_review', 'provider_reference' => 'vendor_transfer_'.Str::uuid(),
                     'payment_method' => 'bank_transfer', 'status' => 'pending', 'amount' => $pricing['grand_total'], 'currency' => 'THB',
-                    'raw_payload' => ['flow' => 'vendor_transfer_ocr_v1', 'receiver' => $receiver, 'vendor_pricing' => [$vendorId => $pricing], 'verification_method' => 'image_ocr', 'bank_verified' => false],
+                    'raw_payload' => ['flow' => 'vendor_transfer_review_v1', 'receiver' => $receiver, 'vendor_pricing' => [$vendorId => $pricing], 'verification_method' => 'vendor_review', 'bank_verified' => false],
                 ]));
                 $allocated = $totalCents;
                 $allocatedTax = $taxCents;
             }
             $session->update(['status' => 'confirmed']);
+
             return $payments;
         });
     }
@@ -314,7 +313,10 @@ class PaymentService
                 $claim = DB::table('payment_slip_claims')->where('payment_id', $payment->id)
                     ->where('attempt_id', $attempt?->id)->first();
                 $allowed = ($payment->provider === 'easyslip' && data_get($payment->raw_payload, 'flow') === 'central_transfer_v1')
-                    || ($payment->provider === 'image_ocr' && $payment->vendor_id && data_get($payment->raw_payload, 'flow') === 'vendor_transfer_ocr_v1' && config('services.slip_verification.mode') === 'image_ocr');
+                    || ($payment->provider === 'vendor_review' && $payment->vendor_id
+                        && data_get($payment->raw_payload, 'review.status') === 'approved'
+                        && (int) data_get($payment->raw_payload, 'review.attempt_id') === (int) $attempt?->id
+                        && (int) data_get($payment->raw_payload, 'review.reviewed_by') === (int) $payment->vendor?->user_id);
                 if (! $attempt || ! $claim || ! $allowed) {
                     throw ValidationException::withMessages(['payment' => ['ต้องตรวจสอบสลิปจริงก่อนยืนยันการชำระเงิน']]);
                 }
@@ -427,7 +429,41 @@ class PaymentService
 
             // Link the first generated order ID to the payment log
             $payment->update(['order_id' => $firstOrderId]);
+
+            $this->clearPaidCheckoutItemsFromCart($session);
         });
+    }
+
+    /**
+     * Keep checkout items in the cart until every split payment succeeds.
+     * Delete only rows captured by this checkout so newer cart additions are
+     * never cleared as a side effect of an older payment completing.
+     */
+    private function clearPaidCheckoutItemsFromCart(CheckoutSession $session): void
+    {
+        $hasUnpaidPayment = Payment::query()
+            ->where('checkout_session_id', $session->id)
+            ->where('status', '!=', 'paid')
+            ->exists();
+
+        if ($hasUnpaidPayment) {
+            return;
+        }
+
+        $sourceIds = collect(data_get($session->pricing_snapshot, 'source_cart_item_ids', []))
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($sourceIds->isEmpty()) {
+            return;
+        }
+
+        CartItem::query()
+            ->where('user_id', $session->user_id)
+            ->whereIn('id', $sourceIds)
+            ->delete();
     }
 
     /**
@@ -480,13 +516,24 @@ class PaymentService
     {
         $nutrition = $menu->nutrition;
 
-        return [
+        $snapshot = [
             'calories' => (float) ($nutrition?->calories ?? 0),
             'protein' => (float) ($nutrition?->protein ?? 0),
             'carbs' => (float) ($nutrition?->carbs ?? 0),
             'fat' => (float) ($nutrition?->fat ?? 0),
             'sugar' => (float) ($nutrition?->sugar ?? 0),
             'sodium' => (float) ($nutrition?->sodium ?? 0),
+        ];
+
+        $calculation = app(NutritionService::class)->calculateMenuNutrition(
+            (int) $menu->food_id,
+            (int) $menu->vendor_id
+        );
+
+        return $calculation === null ? $snapshot : [
+            ...$snapshot,
+            'nutrient_values' => $calculation['nutrient_values'] ?? [],
+            'calculation_status' => $calculation['status'] ?? null,
         ];
     }
 

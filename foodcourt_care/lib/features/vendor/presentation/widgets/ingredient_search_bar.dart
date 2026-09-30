@@ -41,7 +41,10 @@ class _IngredientSearchBarState extends State<IngredientSearchBar> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5E7EB), width: 1.0),
+        border: Border.all(
+          color: const Color.fromARGB(255, 0, 0, 0),
+          width: 1.0,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
@@ -56,11 +59,22 @@ class _IngredientSearchBarState extends State<IngredientSearchBar> {
         style: const TextStyle(fontSize: 13, color: AppTheme.textDarkGray),
         decoration: InputDecoration(
           hintText: widget.hintText,
-          hintStyle: const TextStyle(color: AppTheme.textLightGray, fontSize: 13),
-          prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.textLightGray, size: 20),
+          hintStyle: const TextStyle(
+            color: AppTheme.textLightGray,
+            fontSize: 13,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Color.fromARGB(255, 0, 0, 0),
+            size: 20,
+          ),
           suffixIcon: _controller.text.isNotEmpty
               ? IconButton(
-                  icon: const Icon(Icons.clear_rounded, color: AppTheme.textLightGray, size: 18),
+                  icon: const Icon(
+                    Icons.clear_rounded,
+                    color: AppTheme.textLightGray,
+                    size: 18,
+                  ),
                   onPressed: () {
                     _controller.clear();
                     widget.onChanged('');
@@ -69,7 +83,10 @@ class _IngredientSearchBarState extends State<IngredientSearchBar> {
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
         ),
       ),
     );

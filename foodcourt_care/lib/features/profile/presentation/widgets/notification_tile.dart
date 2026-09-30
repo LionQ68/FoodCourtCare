@@ -20,10 +20,14 @@ class NotificationTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: notification.isRead ? Colors.white : AppTheme.primaryColor.withValues(alpha: 0.02),
+          color: notification.isRead
+              ? Colors.white
+              : AppTheme.primaryColor.withValues(alpha: 0.02),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: notification.isRead ? const Color(0xFFF3F4F6) : AppTheme.primaryColor.withValues(alpha: 0.1),
+            color: notification.isRead
+                ? const Color(0xFFF3F4F6)
+                : AppTheme.primaryColor.withValues(alpha: 0.1),
             width: 1.0,
           ),
           boxShadow: [
@@ -41,14 +45,16 @@ class NotificationTile extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: notification.isRead 
-                    ? const Color(0xFFF3F4F6) 
+                color: notification.isRead
+                    ? const Color(0xFFF3F4F6)
                     : AppTheme.primaryColor.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 _getIconForType(notification.type),
-                color: notification.isRead ? AppTheme.textLightGray : AppTheme.primaryColor,
+                color: notification.isRead
+                    ? AppTheme.textLightGray
+                    : AppTheme.primaryColor,
                 size: 20,
               ),
             ),
@@ -66,7 +72,9 @@ class NotificationTile extends StatelessWidget {
                         child: Text(
                           notification.title,
                           style: TextStyle(
-                            fontWeight: notification.isRead ? FontWeight.normal : FontWeight.bold,
+                            fontWeight: notification.isRead
+                                ? FontWeight.normal
+                                : FontWeight.bold,
                             fontSize: 13.5,
                             color: AppTheme.textDarkGray,
                           ),
@@ -110,15 +118,10 @@ class NotificationTile extends StatelessWidget {
   }
 
   IconData _getIconForType(String type) {
-    switch (type.toLowerCase()) {
-      case 'order':
-        return Icons.shopping_bag_outlined;
-      case 'payment':
-        return Icons.payment_outlined;
-      case 'system':
-        return Icons.info_outline_rounded;
-      default:
-        return Icons.notifications_none_outlined;
-    }
+    final normalized = type.toLowerCase();
+    if (normalized.startsWith('order')) return Icons.shopping_bag_outlined;
+    if (normalized.startsWith('payment')) return Icons.payment_outlined;
+    if (normalized.startsWith('system')) return Icons.info_outline_rounded;
+    return Icons.notifications_none_outlined;
   }
 }

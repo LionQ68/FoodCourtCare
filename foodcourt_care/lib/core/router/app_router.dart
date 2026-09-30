@@ -24,6 +24,7 @@ import '../../features/checkout/presentation/pages/payment_page.dart';
 import '../../features/orders/presentation/pages/orders_page.dart';
 import '../../features/orders/presentation/pages/order_detail_page.dart';
 import '../../features/profile/presentation/pages/notifications_page.dart';
+import '../../features/profile/presentation/pages/review_history_page.dart';
 import '../../pages/profile/bi_report_page.dart';
 import '../../pages/vendor/dashboard_page.dart';
 import '../../pages/vendor/orders_page.dart' as vendor_orders;
@@ -31,6 +32,7 @@ import '../../pages/vendor/kitchen_page.dart';
 import '../../pages/vendor/menus_page.dart';
 import '../../pages/vendor/ingredient_page.dart';
 import '../../pages/vendor/settings_page.dart';
+import '../../pages/vendor/reviews_page.dart';
 import '../../pages/admin/dashboard_page.dart' as admin_dashboard;
 import '../../pages/admin/users_page.dart';
 import '../../pages/admin/vendors_page.dart';
@@ -39,7 +41,9 @@ import '../../pages/admin/reports_page.dart';
 import '../../pages/admin/kitchen_page.dart' as admin_kitchen;
 import '../../pages/admin/settings_page.dart' as admin_settings;
 import '../../pages/admin/recipe_suggestions_page.dart';
+import '../../pages/admin/reviews_page.dart';
 import '../../features/admin/presentation/pages/admin_menu_management_page.dart';
+import '../../features/admin/presentation/pages/admin_announcements_page.dart';
 import '../../pages/vendor/register/vendor_register_page.dart';
 import '../../pages/vendor/register/vendor_register_success_page.dart';
 
@@ -130,6 +134,10 @@ final appRouter = GoRouter(
       path: '/profile/notifications',
       builder: (context, state) => const NotificationsPage(),
     ),
+    GoRoute(
+      path: '/profile/reviews',
+      builder: (context, state) => const ReviewHistoryPage(),
+    ),
     ShellRoute(
       navigatorKey: _shellNavigatorKey,
       builder: (context, state, child) {
@@ -169,7 +177,11 @@ final appRouter = GoRouter(
         ),
         GoRoute(
           path: '/vendor/orders',
-          builder: (context, state) => const vendor_orders.VendorOrdersPage(),
+          builder: (context, state) => vendor_orders.VendorOrdersPage(
+            initialOrderId: int.tryParse(
+              state.uri.queryParameters['order_id'] ?? '',
+            ),
+          ),
         ),
         GoRoute(
           path: '/vendor/menus',
@@ -178,6 +190,10 @@ final appRouter = GoRouter(
         GoRoute(
           path: '/vendor/ingredients',
           builder: (context, state) => const IngredientPage(),
+        ),
+        GoRoute(
+          path: '/vendor/reviews',
+          builder: (context, state) => const VendorReviewsPage(),
         ),
         GoRoute(
           path: '/vendor/settings',
@@ -199,12 +215,21 @@ final appRouter = GoRouter(
               const admin_dashboard.AdminDashboardPage(),
         ),
         GoRoute(
+          path: '/admin/announcements',
+          builder: (context, state) => const AdminAnnouncementsPage(),
+        ),
+        GoRoute(
           path: '/admin/users',
           builder: (context, state) => const AdminUsersPage(),
         ),
         GoRoute(
           path: '/admin/vendors',
-          builder: (context, state) => const AdminVendorsPage(),
+          builder: (context, state) => AdminVendorsPage(
+            initialStatus: state.uri.queryParameters['status'] ?? 'all',
+            initialVendorId: int.tryParse(
+              state.uri.queryParameters['vendorId'] ?? '',
+            ),
+          ),
         ),
         GoRoute(
           path: '/admin/orders',
@@ -225,7 +250,12 @@ final appRouter = GoRouter(
         ),
         GoRoute(
           path: '/admin/menus',
-          builder: (context, state) => const AdminMenuManagementPage(),
+          builder: (context, state) => AdminMenuManagementPage(
+            initialStatus: state.uri.queryParameters['status'] ?? 'all',
+            initialMenuId: int.tryParse(
+              state.uri.queryParameters['menuId'] ?? '',
+            ),
+          ),
         ),
         GoRoute(
           path: '/admin/ingredients',
@@ -235,6 +265,10 @@ final appRouter = GoRouter(
           path: '/admin/recipe-suggestions',
           builder: (context, state) => const RecipeSuggestionsPage(),
         ),
+        GoRoute(
+          path: '/admin/reviews',
+          builder: (context, state) => const AdminReviewsPage(),
+        ),
       ],
     ),
     GoRoute(
@@ -242,7 +276,10 @@ final appRouter = GoRouter(
       builder: (context, state) {
         final idStr = state.pathParameters['id'] ?? '';
         final id = int.tryParse(idStr) ?? 0;
-        return VendorDetailPage(id: id);
+        final reviewOrderId = int.tryParse(
+          state.uri.queryParameters['review_order_id'] ?? '',
+        );
+        return VendorDetailPage(id: id, reviewOrderId: reviewOrderId);
       },
     ),
   ],

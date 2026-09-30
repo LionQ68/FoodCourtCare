@@ -6,6 +6,10 @@ use App\Models\User;
 
 class GoalCalculationService
 {
+    public function __construct(
+        private NutritionGoalReferenceService $nutritionGoalReferenceService
+    ) {}
+
     /**
      * Calculate personalized daily nutrition targets considering demographics,
      * the member's selected health goal, and chronic disease conditions.
@@ -19,14 +23,20 @@ class GoalCalculationService
         $age = $healthProfile?->age ?? 25;
         $weight = (float) ($healthProfile?->weight ?? 65.0);
         $height = (float) ($healthProfile?->height ?? 170.0);
-        $gender = strtolower($healthProfile?->gender ?? 'male');
+        $gender = strtolower($healthProfile?->gender ?? 'unspecified');
+        $sexForNutrition = strtolower($healthProfile?->sex_for_nutrition
+            ?? (in_array($gender, ['male', 'female'], true) ? $gender : 'unspecified'));
         $activityLevel = $healthProfile?->activity_level ?? 'moderately_active';
 
         // 2. Mifflin-St Jeor BMR Calculation
-        if ($gender === 'female') {
+        if ($sexForNutrition === 'female') {
             $bmr = (10 * $weight) + (6.25 * $height) - (5 * $age) - 161;
-        } else {
+        } elseif ($sexForNutrition === 'male') {
             $bmr = (10 * $weight) + (6.25 * $height) - (5 * $age) + 5;
+        } else {
+            $maleBmr = (10 * $weight) + (6.25 * $height) - (5 * $age) + 5;
+            $femaleBmr = (10 * $weight) + (6.25 * $height) - (5 * $age) - 161;
+            $bmr = ($maleBmr + $femaleBmr) / 2;
         }
 
         // 3. TDEE Multipliers
@@ -58,6 +68,14 @@ class GoalCalculationService
 
         $appliedConditions = [];
         $warnings = [];
+        $diseaseRules = [];
+
+        if (! in_array($sexForNutrition, ['male', 'female'], true)) {
+            $warnings[] = [
+                'code' => 'sex_for_nutrition_unspecified',
+                'message' => 'ยังไม่ได้ระบุเพศสำหรับการคำนวณโภชนาการ ระบบจึงใช้ค่ากลางของสมการหญิงและชายสำหรับ BMR และไม่กำหนดเป้าหมายจุลสารอาหารที่ขึ้นกับเพศ',
+            ];
+        }
 
         // Health goal is currently stored as JSON in health_profiles.notes.
         // Apply it before disease rules so medical constraints always win when
@@ -112,6 +130,27 @@ class GoalCalculationService
                         'name' => 'โรคเบาหวาน',
                         'impact' => 'จำกัดน้ำตาลไม่เกิน 24 กรัม/วัน และคาร์โบไฮเดรตไม่เกิน 45% ของพลังงาน',
                     ];
+                    $diseaseRules[] = [
+                        'nutrient_code' => 'dietary_fiber',
+                        'minimum' => round(14 * $goalEnergy / 1000, 1),
+                        'target_type' => 'minimum',
+                        'source' => 'ada_2026',
+                        'note' => 'เป้าหมายใยอาหารอย่างน้อย 14 กรัมต่อพลังงาน 1,000 kcal สำหรับผู้เป็นเบาหวาน',
+                    ];
+                    $diseaseRules[] = [
+                        'nutrient_code' => 'carbohydrate',
+                        'maximum' => $goalCarbs,
+                        'target_type' => 'clinical_upper_limit',
+                        'source' => 'ada_2026',
+                        'note' => 'โรคเบาหวาน: แสดงคาร์โบไฮเดรตเป็นเพดานเพื่อติดตาม ไม่ใช่ค่าขั้นต่ำที่ต้องรับให้ครบ',
+                    ];
+                    $diseaseRules[] = [
+                        'nutrient_code' => 'sugar',
+                        'maximum' => $goalSugar,
+                        'target_type' => 'clinical_upper_limit',
+                        'source' => 'ada_2026',
+                        'note' => 'โรคเบาหวาน: แสดงน้ำตาลเป็นเพดานสำหรับติดตามร่วมกับแผนการรักษา',
+                    ];
                     break;
 
                 case 'hypertension':
@@ -125,13 +164,53 @@ class GoalCalculationService
                     break;
 
                 case 'kidney':
-                    $proteinCap = (int) round(max(35, $weight * 0.8));
-                    $goalProtein = min($goalProtein, $proteinCap);
-                    $goalSodium = min($goalSodium, 1500);
+                    $stage = $disease->pivot?->stage_code ?: 'unknown';
+                    $dialysisStatus = $disease->pivot?->dialysis_status ?: 'unknown';
+                    $goalSodium = min($goalSodium, 2000);
+                    $diseaseRules[] = [
+                        'nutrient_code' => 'sodium',
+                        'maximum' => 2000,
+                        'target_type' => 'upper_limit',
+                        'source' => 'kdigo_2024',
+                        'note' => "โรคไตระยะ {$stage}: จำกัดโซเดียมต่ำกว่า 2,000 มก./วัน",
+                    ];
+
+                    if (in_array($stage, ['G3a', 'G3b', 'G4', 'G5'], true)
+                        && $dialysisStatus === 'none') {
+                        $proteinTarget = round($weight * 0.8, 1);
+                        $goalProtein = min($goalProtein, (int) round($proteinTarget));
+                        $diseaseRules[] = [
+                            'nutrient_code' => 'protein',
+                            'maximum' => $proteinTarget,
+                            'target_type' => 'clinical_upper_limit',
+                            'source' => 'kdigo_2024',
+                            'note' => "CKD {$stage} ที่ยังไม่ฟอกไต: แนะนำให้รักษาโปรตีนประมาณ 0.8 กรัม/กก./วัน และใช้เป็นเพดานแสดงผลในแดชบอร์ด",
+                        ];
+                    } elseif ($stage === 'unknown') {
+                        $warnings[] = [
+                            'code' => 'ckd_stage_required',
+                            'message' => 'พบโรคไตแต่ยังไม่ได้ระบุระยะ จึงปรับเฉพาะโซเดียมและยังไม่ปรับโปรตีน โพแทสเซียม หรือฟอสฟอรัส',
+                        ];
+                    } elseif ($stage === 'G5D' || $dialysisStatus !== 'none') {
+                        $warnings[] = [
+                            'code' => 'ckd_dialysis_manual_target_required',
+                            'message' => 'ผู้ใช้ระบุ CKD ระยะ G5D/การฟอกไต ต้องให้ทีมรักษากำหนดโปรตีน โพแทสเซียม และฟอสฟอรัสรายบุคคล ระบบจะไม่ใช้ข้อจำกัดโปรตีนของผู้ที่ยังไม่ฟอกไต',
+                        ];
+                    }
+
+                    $warnings[] = [
+                        'code' => 'ckd_labs_required',
+                        'message' => 'เป้าหมายโพแทสเซียมและฟอสฟอรัสต้องอาศัยผลตรวจเลือดและคำแนะนำจากทีมรักษา ไม่ควรปรับจากระยะ CKD เพียงอย่างเดียว',
+                    ];
                     $appliedConditions[] = [
                         'slug' => 'kidney',
                         'name' => 'โรคไต',
-                        'impact' => "จำกัดโปรตีนไม่เกิน {$goalProtein} กรัม/วัน (0.8g/kg) และโซเดียมไม่เกิน 1,500 มก.",
+                        'stage_code' => $stage,
+                        'secondary_stage_code' => $disease->pivot?->secondary_stage_code ?: 'unknown',
+                        'dialysis_status' => $dialysisStatus,
+                        'impact' => $stage === 'unknown'
+                            ? 'จำกัดโซเดียม และรอระบุระยะ CKD ก่อนปรับเป้าหมายอื่น'
+                            : "ปรับเกณฑ์ตาม CKD ระยะ {$stage} โดยอ้างอิง KDIGO 2024",
                     ];
                     break;
 
@@ -143,6 +222,13 @@ class GoalCalculationService
                         'slug' => $slug,
                         'name' => $disease->name ?? 'โรคไขมันในเลือดสูง/ไขมันพอกตับ',
                         'impact' => 'จำกัดไขมันไม่เกิน 25% ของพลังงานรวม',
+                    ];
+                    $diseaseRules[] = [
+                        'nutrient_code' => 'fat',
+                        'maximum' => $goalFat,
+                        'target_type' => 'clinical_upper_limit',
+                        'source' => 'who_healthy_diet',
+                        'note' => 'ไขมันรวมถูกปรับเป็นเพดานตามโปรไฟล์สุขภาพ',
                     ];
                     break;
 
@@ -186,6 +272,24 @@ class GoalCalculationService
             default => 'general',
         };
 
+        $goalDetails = $this->nutritionGoalReferenceService->build(
+            [
+                'energy' => $goalEnergy,
+                'protein' => $goalProtein,
+                'carbohydrate' => $goalCarbs,
+                'fat' => $goalFat,
+                'sugar' => $goalSugar,
+                'sodium' => $goalSodium,
+            ],
+            (int) $age,
+            $sexForNutrition,
+            $weight,
+            $tdee,
+            $diseaseRules
+        );
+
+        $sourceCatalogue = config('nutrition_goals.sources', []);
+
         return [
             'base_goal' => [
                 'energy' => $baseEnergy,
@@ -207,6 +311,19 @@ class GoalCalculationService
             'health_goal' => $healthGoal,
             'applied_conditions' => $appliedConditions,
             'warnings' => $warnings,
+            'goal_details' => $goalDetails,
+            'energy_calculation' => [
+                'bmr_kcal' => (int) round($bmr),
+                'pal' => $multiplier,
+                'tdee_kcal' => (int) round($tdee),
+                'sex_for_nutrition' => $sexForNutrition,
+                'activity_level' => $activityLevel,
+                'sources' => collect(['mifflin_1990', 'fao_pal_2004'])
+                    ->map(fn (string $key) => ['code' => $key, ...$sourceCatalogue[$key]])
+                    ->values()->all(),
+            ],
+            'reference_sources' => collect($goalDetails)
+                ->pluck('sources')->flatten(1)->unique('code')->values()->all(),
         ];
     }
 

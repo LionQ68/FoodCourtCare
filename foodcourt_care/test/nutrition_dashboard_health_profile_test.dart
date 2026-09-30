@@ -130,7 +130,8 @@ void main() {
     expect(find.text('โรคเบาหวาน (Diabetes)'), findsOneWidget);
     expect(find.text('กุ้ง (Shrimp)'), findsOneWidget);
     expect(find.textContaining('จำกัดน้ำตาลไม่เกิน 24'), findsOneWidget);
-    expect(find.text('50%'), findsNWidgets(3));
+    expect(find.text('เป้าหมาย 50%'), findsOneWidget);
+    expect(find.text('เหลือ 50%'), findsNWidgets(2));
     expect(find.text('937 / 2635 kcal'), findsOneWidget);
     expect(
       tester.widget<Text>(find.text('เพศ')).style?.color,
@@ -141,6 +142,137 @@ void main() {
     );
     expect(nutritionComparisonTitle.style?.fontSize, 15);
     expect(nutritionComparisonTitle.style?.color, AppTheme.textDarkGray);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('daily cards distinguish reach goals from upper limits', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RecommendedIntakeCard(
+              demographics: demographics,
+              today: NutritionValues(
+                energy: 0,
+                protein: 70,
+                carbohydrate: 0,
+                fat: 0,
+                sugar: 0,
+                sodium: 0,
+              ),
+              goal: NutritionValues(
+                energy: 1874,
+                protein: 94,
+                carbohydrate: 200,
+                fat: 62,
+                sugar: 23,
+                sodium: 2000,
+              ),
+              profileContext: profileContext,
+              nutrients: [
+                DashboardNutrient(
+                  code: 'protein',
+                  name: 'Protein',
+                  nameTh: 'โปรตีน',
+                  unit: 'g',
+                  targetType: 'target',
+                  consumed: 70,
+                  minimum: null,
+                  target: 94,
+                  maximum: null,
+                  dataStatus: 'available',
+                  notes: [],
+                  sources: [],
+                ),
+                DashboardNutrient(
+                  code: 'fat',
+                  name: 'Fat',
+                  nameTh: 'ไขมัน',
+                  unit: 'g',
+                  targetType: 'upper_limit',
+                  consumed: 0,
+                  minimum: null,
+                  target: null,
+                  maximum: 62,
+                  dataStatus: 'available',
+                  notes: [],
+                  sources: [],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('อีก 24 g จะถึงเป้าหมาย'), findsOneWidget);
+    expect(find.text('แนะนำไม่เกิน 62 g'), findsOneWidget);
+    expect(find.text('เป้าหมาย 0%'), findsNWidgets(2));
+    expect(find.text('เหลือ 100%'), findsNWidgets(3));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('CKD protein rule is shown as a disease-adjusted upper limit', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RecommendedIntakeCard(
+              demographics: demographics,
+              today: NutritionValues(
+                energy: 0,
+                protein: 0,
+                carbohydrate: 0,
+                fat: 0,
+                sugar: 0,
+                sodium: 0,
+              ),
+              goal: goal,
+              profileContext: profileContext,
+              nutrients: [
+                DashboardNutrient(
+                  code: 'protein',
+                  name: 'Protein',
+                  nameTh: 'โปรตีน',
+                  unit: 'g',
+                  targetType: 'clinical_upper_limit',
+                  consumed: 0,
+                  minimum: null,
+                  target: null,
+                  maximum: 24,
+                  dataStatus: 'no_intake',
+                  notes: ['CKD G3b'],
+                  sources: [],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final proteinCard = find.byKey(const ValueKey('daily-nutrient-protein'));
+    expect(
+      find.descendant(
+        of: proteinCard,
+        matching: find.text('แนะนำไม่เกิน 24 g'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: proteinCard, matching: find.text('0 / 24 g')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -450,6 +582,148 @@ void main() {
     );
 
     expect(find.byType(NutritionProgressGrid), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('all 26 nutrients render in a centered responsive dialog', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const codes = [
+      'energy',
+      'protein',
+      'carbohydrate',
+      'fat',
+      'sugar',
+      'sodium',
+      'calcium',
+      'phosphorus',
+      'magnesium',
+      'potassium',
+      'iron',
+      'zinc',
+      'copper',
+      'selenium',
+      'vitamin_a',
+      'vitamin_d',
+      'vitamin_b1',
+      'vitamin_b2',
+      'niacin',
+      'vitamin_c',
+      'dietary_fiber',
+      'saturated_fat',
+      'trans_fat',
+      'cholesterol',
+      'folate',
+      'vitamin_b12',
+    ];
+    final nutrients = List.generate(
+      codes.length,
+      (index) => DashboardNutrient(
+        code: codes[index],
+        name: 'Nutrient ${index + 1}',
+        nameTh: 'สารอาหาร ${index + 1}',
+        unit: index == 0 ? 'kcal' : 'mg',
+        targetType: codes[index] == 'cholesterol'
+            ? 'monitor_only'
+            : codes[index] == 'sodium'
+            ? 'upper_limit'
+            : 'target',
+        consumed: index + 1,
+        minimum: null,
+        target: codes[index] == 'cholesterol' || codes[index] == 'sodium'
+            ? null
+            : 100,
+        maximum: codes[index] == 'sodium' ? 100 : null,
+        dataStatus: 'available',
+        notes: const ['เกณฑ์ทดสอบ'],
+        sources: const [
+          NutritionReferenceSource(
+            code: 'test-source',
+            organization: 'Test Organization',
+            title: 'Reference',
+            year: 2026,
+            url: '',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RecommendedIntakeCard(
+              demographics: demographics,
+              today: const NutritionValues(
+                energy: 0,
+                protein: 0,
+                carbohydrate: 0,
+                fat: 0,
+                sugar: 0,
+                sodium: 0,
+              ),
+              goal: goal,
+              profileContext: profileContext,
+              nutrients: nutrients,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final detailsButton = find.text('ดูโภชนาการทั้งหมด 26 ค่า');
+    await tester.ensureVisible(detailsButton);
+    await tester.tap(detailsButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('all-nutrients-dialog')), findsOneWidget);
+    final firstTile = find.byKey(const ValueKey('dashboard-nutrient-energy'));
+    expect(firstTile, findsOneWidget);
+    expect(
+      find.descendant(
+        of: firstTile,
+        matching: find.textContaining('สารอาหาร 1'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: firstTile, matching: find.textContaining('1 kcal')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: firstTile,
+        matching: find.text('ค่าเป้าหมาย 100 kcal'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-nutrient-sodium')),
+        matching: find.text('แนะนำไม่เกิน 100 mg'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-nutrient-cholesterol')),
+        matching: find.text('ยังไม่มีเกณฑ์เป้าหมายทั่วไป'),
+      ),
+      findsOneWidget,
+    );
+
+    final firstCardAction = find.byKey(
+      const ValueKey('dashboard-nutrient-expand-energy'),
+    );
+    await tester.ensureVisible(firstCardAction);
+    await tester.pumpAndSettle();
+    await tester.tap(firstCardAction);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('เกณฑ์ทดสอบ'), findsOneWidget);
+    expect(find.textContaining('Test Organization'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

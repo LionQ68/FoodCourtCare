@@ -74,8 +74,8 @@ class CheckoutServiceTest extends TestCase
         $this->assertEquals('draft', $session->status);
         $this->assertEquals(12 * 80.00, $session->subtotal);
 
-        // Cart is cleared after checkout session creation
-        $this->assertEmpty($cartService->getCart($this->user));
+        // Cart remains visible until the payment has fully completed.
+        $this->assertCount(1, $cartService->getCart($this->user));
 
         // A concurrent draft checkout does not reserve or consume stock.
         $user2 = User::factory()->create(['role_id' => $this->user->role_id]);

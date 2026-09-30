@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../cart/presentation/providers/cart_provider.dart';
 import 'checkout_provider.dart';
 
 class PaymentState {
@@ -39,10 +40,13 @@ class PaymentState {
 
 class PaymentNotifier extends Notifier<PaymentState> {
   Timer? _pollingTimer;
+  int _generation = 0;
 
   @override
   PaymentState build() {
+    _generation++;
     ref.onDispose(() {
+      _generation++;
       _pollingTimer?.cancel();
     });
     return const PaymentState();
@@ -94,6 +98,7 @@ class PaymentNotifier extends Notifier<PaymentState> {
             currentStatus == 'failed' ||
             currentStatus == 'cancelled') {
           timer.cancel();
+          if (currentStatus == 'paid') _refreshCartAfterPayment();
         }
       } catch (err) {
         timer.cancel();
@@ -117,6 +122,7 @@ class PaymentNotifier extends Notifier<PaymentState> {
 
       state = state.copyWith(status: finalStatus, isLoading: false);
       _pollingTimer?.cancel();
+      if (finalStatus == 'paid') _refreshCartAfterPayment();
       return finalStatus == 'paid';
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -129,10 +135,12 @@ class PaymentNotifier extends Notifier<PaymentState> {
     List<int> bytes,
     String filename,
   ) async {
+    final generation = _generation;
     state = state.copyWith(isLoading: true, error: null);
     final repo = ref.read(checkoutRepositoryProvider);
     try {
       final updated = await repo.uploadPaymentSlip(paymentId, bytes, filename);
+      if (generation != _generation) return false;
       final currentIntent = Map<String, dynamic>.from(
         state.paymentIntent ?? const <String, dynamic>{},
       );
@@ -152,6 +160,7 @@ class PaymentNotifier extends Notifier<PaymentState> {
         currentIntent['order_id'] = payments
             .map((item) => item['order_id'])
             .firstWhere((id) => id != null, orElse: () => 0);
+        _refreshCartAfterPayment();
       }
 
       state = state.copyWith(
@@ -159,16 +168,71 @@ class PaymentNotifier extends Notifier<PaymentState> {
         status: allPaid ? 'paid' : 'pending',
         isLoading: false,
       );
-      return updated['status'] == 'paid';
+      _pollingTimer?.cancel();
+      if (!allPaid) {
+        _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+          if (generation == _generation) refreshTransferPayments();
+        });
+      }
+      return updated['status'] == 'paid' ||
+          updated['review']?['status'] == 'pending';
     } catch (e) {
+      if (generation != _generation) return false;
       state = state.copyWith(isLoading: false, error: e.toString());
       return false;
     }
   }
 
   void reset() {
+    _generation++;
     _pollingTimer?.cancel();
     state = const PaymentState();
+  }
+
+  Future<void> refreshTransferPayments() async {
+    final generation = _generation;
+    final intent = state.paymentIntent;
+    if (intent == null || state.isLoading) return;
+    state = state.copyWith(isLoading: true);
+    try {
+      final repo = ref.read(checkoutRepositoryProvider);
+      final payments = <Map<String, dynamic>>[];
+      for (final item in intent['payments'] as List? ?? []) {
+        payments.add(await repo.pollPaymentStatus(item['id'] as int));
+      }
+      if (generation != _generation ||
+          !identical(state.paymentIntent, intent)) {
+        return;
+      }
+      final allPaid =
+          payments.isNotEmpty && payments.every((p) => p['status'] == 'paid');
+      final updated = Map<String, dynamic>.from(intent)
+        ..['payments'] = payments
+        ..['status'] = allPaid ? 'paid' : 'pending';
+      if (allPaid) {
+        updated['order_id'] = payments.first['order_id'];
+        updated['order_ids'] = payments
+            .expand((item) => item['order_ids'] as List? ?? const [])
+            .toList();
+      }
+      if (allPaid) {
+        _pollingTimer?.cancel();
+        _refreshCartAfterPayment();
+      }
+      state = state.copyWith(
+        paymentIntent: updated,
+        status: allPaid ? 'paid' : 'pending',
+        isLoading: false,
+      );
+    } catch (e) {
+      if (generation == _generation && identical(state.paymentIntent, intent)) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+      }
+    }
+  }
+
+  void _refreshCartAfterPayment() {
+    ref.invalidate(cartProvider);
   }
 }
 

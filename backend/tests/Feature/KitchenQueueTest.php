@@ -149,7 +149,10 @@ class KitchenQueueTest extends TestCase
         $ticket = $tickets->first();
         $this->assertEquals($this->vendor->id, $ticket->vendor_id);
         $this->assertEquals('pending', $ticket->status);
-        $this->assertEquals('A001', $ticket->queue_number);
+        $this->assertSame(
+            (string) $order->queue()->value('queue_number'),
+            (string) $ticket->queue_number
+        );
         $this->assertEquals(12, $ticket->estimated_minutes);
     }
 
@@ -184,6 +187,32 @@ class KitchenQueueTest extends TestCase
 
         $q3 = $service->assignQueueNumber($this->vendor->id);
         $this->assertEquals('A002', $q3);
+    }
+
+    public function test_customer_order_and_vendor_kds_use_the_same_canonical_queue_number(): void
+    {
+        $order = $this->createTestOrder();
+        $order->items()->create([
+            'vendor_menu_id' => $this->menuItem1->id,
+            'quantity' => 1,
+            'unit_price' => 80,
+            'total_price' => 80,
+        ]);
+        $order->queue()->create([
+            'vendor_id' => $this->vendor->id,
+            'queue_number' => 27,
+            'status' => 'waiting',
+            'estimated_wait_minutes' => 7,
+        ]);
+
+        $ticket = app(KitchenService::class)->createTicketsFromOrder($order)[0];
+
+        $this->assertSame('27', (string) $ticket->queue_number);
+        $this->actingAs($this->vendorUser)
+            ->getJson('/api/vendor/kitchen')
+            ->assertOk()
+            ->assertJsonPath('data.0.queue_number', 27)
+            ->assertJsonPath('data.0.queue_display', 'Q-027');
     }
 
     /**
@@ -315,5 +344,54 @@ class KitchenQueueTest extends TestCase
             ->getJson('/api/vendor/kitchen');
 
         $response->assertStatus(403);
+    }
+
+    public function test_vendor_kds_hides_previous_day_served_tickets_but_keeps_history_and_unfinished_work(): void
+    {
+        Carbon::setTestNow('2026-09-16 08:00:00');
+
+        $todayOrder = $this->createTestOrder();
+        $todayServed = KitchenTicket::query()->create([
+            'order_id' => $todayOrder->id,
+            'vendor_id' => $this->vendor->id,
+            'queue_number' => 'A001',
+            'status' => 'served',
+            'served_at' => now(),
+        ]);
+
+        $oldOrder = $this->createTestOrder();
+        $oldServed = KitchenTicket::query()->create([
+            'order_id' => $oldOrder->id,
+            'vendor_id' => $this->vendor->id,
+            'queue_number' => 'A002',
+            'status' => 'served',
+            'served_at' => now()->subDay(),
+        ]);
+
+        $unfinishedOrder = $this->createTestOrder();
+        $unfinished = KitchenTicket::query()->create([
+            'order_id' => $unfinishedOrder->id,
+            'vendor_id' => $this->vendor->id,
+            'queue_number' => 'A003',
+            'status' => 'cooking',
+            'created_at' => now()->subDay(),
+        ]);
+
+        $kdsIds = collect($this->actingAs($this->vendorUser)
+            ->getJson('/api/vendor/kitchen')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+
+        $this->assertTrue($kdsIds->contains($todayServed->id));
+        $this->assertFalse($kdsIds->contains($oldServed->id));
+        $this->assertTrue($kdsIds->contains($unfinished->id));
+
+        $historyIds = collect($this->actingAs($this->vendorUser)
+            ->getJson('/api/vendor/kitchen/history')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+        $this->assertTrue($historyIds->contains($oldServed->id));
+
+        Carbon::setTestNow();
     }
 }

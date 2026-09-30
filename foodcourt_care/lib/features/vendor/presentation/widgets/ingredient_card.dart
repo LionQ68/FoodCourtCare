@@ -6,12 +6,14 @@ import '../utils/ingredient_presentation.dart';
 
 class IngredientCard extends StatelessWidget {
   final IngredientModel ingredient;
+  final VoidCallback onViewNutrition;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const IngredientCard({
     super.key,
     required this.ingredient,
+    required this.onViewNutrition,
     required this.onEdit,
     required this.onDelete,
   });
@@ -84,12 +86,55 @@ class IngredientCard extends StatelessWidget {
     }
   }
 
+  IconData _categoryIcon(String category) {
+    switch (category.toLowerCase()) {
+      case 'meat':
+        return Icons.set_meal_rounded;
+      case 'seafood':
+        return Icons.water_rounded;
+      case 'vegetable':
+        return Icons.eco_rounded;
+      case 'fruit':
+        return Icons.apple_rounded;
+      case 'rice':
+        return Icons.rice_bowl_rounded;
+      case 'noodle':
+      case 'flour':
+        return Icons.ramen_dining_rounded;
+      case 'oil':
+        return Icons.opacity_rounded;
+      case 'sauce':
+      case 'seasoning':
+      case 'spice':
+        return Icons.blender_rounded;
+      case 'egg':
+        return Icons.egg_rounded;
+      case 'dairy':
+        return Icons.local_drink_rounded;
+      case 'bean':
+      case 'nut':
+        return Icons.grain_rounded;
+      case 'dessert':
+        return Icons.cake_rounded;
+      case 'beverage':
+        return Icons.local_cafe_rounded;
+      case 'frozen':
+        return Icons.ac_unit_rounded;
+      case 'processed food':
+        return Icons.fastfood_rounded;
+      default:
+        return Icons.restaurant_rounded;
+    }
+  }
+
   Color _sourceColor(String source) {
     switch (source.toUpperCase()) {
       case 'USDA':
         return const Color(0xFF1D4ED8);
       case 'THAIFDA':
         return const Color(0xFF15803D);
+      case 'THAIFCD':
+        return const Color(0xFF0D9488);
       case 'AI':
         return const Color(0xFF7C3AED);
       default:
@@ -110,135 +155,251 @@ class IngredientCard extends StatelessWidget {
     final conversion =
         '1 ${vendorIngredientUnitLabel(displayUnit)} = ${_formatNumber(ingredient.weightPerUnit)} ${vendorIngredientUnitLabel(ingredient.baseUnit)}';
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      elevation: 1,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF3F4F6), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        side: const BorderSide(color: Color(0xFFF3F4F6), width: 1.5),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: InkWell(
+        onTap: onViewNutrition,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: categoryColor.withValues(alpha: 0.1),
-                child: Icon(Icons.eco_rounded, color: categoryColor, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ingredient.displayName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppTheme.textDarkGray,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _translateCategory(ingredient.categoryName),
-                      style: TextStyle(
-                        color: categoryColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              _ownershipBadge(),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            conversion,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textDarkGray,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 18,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _metric(
-                '${_formatNumber(ingredient.calories100g, decimals: 0)} kcal',
-                'ต่อ 100 g',
-                AppTheme.primaryColor,
-              ),
-              _metric(
-                'Protein ${_formatNumber(ingredient.protein100g)} g',
-                'ต่อ 100 g',
-                Colors.redAccent,
-              ),
-              _sourceBadge(),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: Color(0xFFF3F4F6)),
-          const SizedBox(height: 6),
-          if (ingredient.isGlobal)
-            const Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'อ่านอย่างเดียว (ส่วนกลาง)',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textLightGray,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            )
-          else
-            Align(
-              alignment: Alignment.centerRight,
-              child: Wrap(
-                spacing: 4,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined, size: 14),
-                    label: const Text('แก้ไข'),
-                  ),
-                  TextButton.icon(
-                    onPressed: onDelete,
-                    icon: const Icon(
-                      Icons.delete_outline_rounded,
-                      size: 14,
-                      color: Colors.redAccent,
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: categoryColor.withValues(alpha: 0.1),
+                    child: Icon(
+                      _categoryIcon(ingredient.categoryName),
+                      color: categoryColor,
+                      size: 18,
                     ),
-                    label: const Text(
-                      'ลบ',
-                      style: TextStyle(color: Colors.redAccent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: ingredient.displayName),
+                              if (_showsEnglishName)
+                                TextSpan(
+                                  text: ' (${ingredient.name.trim()})',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTheme.textMediumGray,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: AppTheme.textDarkGray,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _translateCategory(ingredient.categoryName),
+                          style: TextStyle(
+                            color: categoryColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _ownershipBadge(),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                conversion,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textDarkGray,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _miniNutritionRow(),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _sourceBadge(),
+                  TextButton.icon(
+                    key: const ValueKey('view-ingredient-nutrition'),
+                    onPressed: onViewNutrition,
+                    icon: const Icon(Icons.analytics_outlined, size: 16),
+                    label: const Text('แสดงค่าโภชนาการทั้งหมด'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.primaryColor,
+                      textStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: Color(0xFFF3F4F6)),
+              const SizedBox(height: 6),
+              if (ingredient.isGlobal)
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'อ่านอย่างเดียว (ส่วนกลาง)',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: AppTheme.textLightGray,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: 4,
+                    children: [
+                      TextButton.icon(
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined, size: 14),
+                        label: const Text('แก้ไข'),
+                      ),
+                      TextButton.icon(
+                        onPressed: onDelete,
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 14,
+                          color: Colors.redAccent,
+                        ),
+                        label: const Text(
+                          'ลบ',
+                          style: TextStyle(color: Colors.redAccent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool get _showsEnglishName {
+    final thaiName = ingredient.nameTh?.trim() ?? '';
+    final englishName = ingredient.name.trim();
+    return thaiName.isNotEmpty &&
+        englishName.isNotEmpty &&
+        thaiName.toLowerCase() != englishName.toLowerCase();
+  }
+
+  Widget _miniNutritionRow() {
+    // ถ้า nutrientValues ว่างและค่า legacy ทั้งหมดเป็น 0 = ยังไม่มีข้อมูล
+    final hasNoData = ingredient.nutrientValues.isEmpty &&
+        ingredient.calories100g == 0 &&
+        ingredient.protein100g == 0 &&
+        ingredient.carbs100g == 0 &&
+        ingredient.fat100g == 0;
+    if (hasNoData) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF9FAFB),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        child: const Text(
+          'ยังไม่มีข้อมูลโภชนาการ',
+          style: TextStyle(
+            fontSize: 10.5,
+            color: AppTheme.textLightGray,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+      );
+    }
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        _miniChip(
+          icon: Icons.local_fire_department_outlined,
+          label: '${_formatNumber(ingredient.calories100g, decimals: 0)} kcal',
+          color: Colors.orange,
+        ),
+        _miniChip(
+          icon: Icons.fitness_center_rounded,
+          label: 'โปรตีน ${_formatNumber(ingredient.protein100g)} g',
+          color: Colors.redAccent,
+        ),
+        _miniChip(
+          icon: Icons.grain_rounded,
+          label: 'คาร์บ ${_formatNumber(ingredient.carbs100g)} g',
+          color: Colors.blue,
+        ),
+        _miniChip(
+          icon: Icons.water_drop_outlined,
+          label: 'ไขมัน ${_formatNumber(ingredient.fat100g)} g',
+          color: const Color(0xFFD97706),
+        ),
+      ],
+    );
+  }
+
+  Widget _miniChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: color,
             ),
+          ),
         ],
       ),
     );
@@ -264,7 +425,8 @@ class IngredientCard extends StatelessWidget {
   }
 
   Widget _sourceBadge() {
-    final color = _sourceColor(ingredient.nutritionSource);
+    final source = ingredient.effectiveNutritionSource;
+    final color = _sourceColor(source);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
@@ -272,34 +434,13 @@ class IngredientCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
-        'Source: ${ingredient.nutritionSource}',
+        'แหล่งข้อมูล: $source',
         style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.bold,
           color: color,
         ),
       ),
-    );
-  }
-
-  Widget _metric(String value, String basis, Color color) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
-        ),
-        Text(
-          basis,
-          style: const TextStyle(fontSize: 9, color: AppTheme.textLightGray),
-        ),
-      ],
     );
   }
 }

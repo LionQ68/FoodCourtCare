@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../profile/presentation/widgets/notification_bell.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
@@ -19,6 +20,8 @@ class AdminShell extends ConsumerWidget {
     int? selectedIndex;
     if (currentPath.contains('/admin/dashboard')) {
       selectedIndex = 0;
+    } else if (currentPath.contains('/admin/announcements')) {
+      selectedIndex = 7;
     } else if (currentPath.contains('/admin/users')) {
       selectedIndex = 1;
     } else if (currentPath.contains('/admin/vendors')) {
@@ -29,6 +32,8 @@ class AdminShell extends ConsumerWidget {
       selectedIndex = 4;
     } else if (currentPath.contains('/admin/recipe-suggestions')) {
       selectedIndex = 5;
+    } else if (currentPath.contains('/admin/reviews')) {
+      selectedIndex = 6;
     }
 
     return LayoutBuilder(
@@ -55,6 +60,7 @@ class AdminShell extends ConsumerWidget {
     int? selectedIndex,
   ) {
     return NavigationRail(
+      leading: const NotificationBell(),
       selectedIndex: selectedIndex,
       onDestinationSelected: (idx) => _navigate(context, idx),
       backgroundColor: Colors.white,
@@ -65,9 +71,9 @@ class AdminShell extends ConsumerWidget {
         fontWeight: FontWeight.bold,
         fontSize: 11,
       ),
-      unselectedIconTheme: const IconThemeData(color: AppTheme.textMediumGray),
+      unselectedIconTheme: const IconThemeData(color: Colors.black87),
       unselectedLabelTextStyle: const TextStyle(
-        color: AppTheme.textMediumGray,
+        color: Colors.black,
         fontSize: 11,
       ),
       destinations: const [
@@ -100,6 +106,16 @@ class AdminShell extends ConsumerWidget {
           icon: Icon(Icons.auto_awesome_outlined),
           selectedIcon: Icon(Icons.auto_awesome),
           label: Text('คาดเดาสูตร'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.reviews_outlined),
+          selectedIcon: Icon(Icons.reviews_rounded),
+          label: Text('รีวิว'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.campaign_outlined),
+          selectedIcon: Icon(Icons.campaign),
+          label: Text('ประกาศ'),
         ),
       ],
     );
@@ -143,17 +159,14 @@ class AdminShell extends ConsumerWidget {
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
-                            color: AppTheme.textDarkGray,
+                            color: Colors.black,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         const Text(
                           'ผู้ดูแลระบบฟู้ดคอร์ท',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppTheme.textMediumGray,
-                          ),
+                          style: TextStyle(fontSize: 10, color: Colors.black),
                         ),
                       ],
                     ),
@@ -168,6 +181,16 @@ class AdminShell extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 children: [
+                  const ListTile(
+                    title: Text(
+                      'การแจ้งเตือน',
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    trailing: NotificationBell(),
+                  ),
                   _buildDrawerItem(
                     context,
                     0,
@@ -214,6 +237,22 @@ class AdminShell extends ConsumerWidget {
                     Icons.auto_awesome_outlined,
                     Icons.auto_awesome,
                     'คาดเดาสูตรอาหาร',
+                    selectedIndex,
+                  ),
+                  _buildDrawerItem(
+                    context,
+                    6,
+                    Icons.reviews_outlined,
+                    Icons.reviews_rounded,
+                    'กลั่นกรองรีวิว',
+                    selectedIndex,
+                  ),
+                  _buildDrawerItem(
+                    context,
+                    7,
+                    Icons.campaign_outlined,
+                    Icons.campaign,
+                    'จัดการการแจ้งเตือน',
                     selectedIndex,
                   ),
                 ],
@@ -276,12 +315,12 @@ class AdminShell extends ConsumerWidget {
           selected: isSelected,
           leading: Icon(
             isSelected ? selectedIcon : unselectedIcon,
-            color: isSelected ? AppTheme.primaryColor : AppTheme.textMediumGray,
+            color: isSelected ? AppTheme.primaryColor : Colors.black87,
           ),
           title: Text(
             title,
             style: TextStyle(
-              color: isSelected ? AppTheme.primaryColor : AppTheme.textDarkGray,
+              color: isSelected ? AppTheme.primaryColor : Colors.black,
               fontSize: 13,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
             ),
@@ -311,6 +350,12 @@ class AdminShell extends ConsumerWidget {
         break;
       case 5:
         context.go('/admin/recipe-suggestions');
+        break;
+      case 6:
+        context.go('/admin/reviews');
+        break;
+      case 7:
+        context.go('/admin/announcements');
         break;
     }
   }

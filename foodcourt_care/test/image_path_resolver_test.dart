@@ -8,22 +8,24 @@ void main() {
     'assets/images/menu.jpg': 'assets/images/menu.jpg',
     'assets/assets/images/menu.jpg': 'assets/images/menu.jpg',
     'assets/assets/images/assets/images/menu.jpg': 'assets/images/menu.jpg',
+    'http://127.0.0.1:8000/storage/menus/menu.jpg':
+        'http://127.0.0.1:8000/api/media/menus/menu.jpg',
     'http://localhost/storage/menus/menu.jpg':
         'http://localhost/storage/menus/menu.jpg',
     'https://example.com/storage/menus/menu.jpg':
         'https://example.com/storage/menus/menu.jpg',
-    'storage/menus/menu.jpg': 'http://127.0.0.1:8000/storage/menus/menu.jpg',
+    'storage/menus/menu.jpg': 'http://127.0.0.1:8000/api/media/menus/menu.jpg',
     'public/payment-qr/default.jpg':
         'http://127.0.0.1:8000/payment-qr/default.jpg',
     'public/payment-qr/default_vendor_payment_qr.jpg':
         'http://127.0.0.1:8000/api/payment-qr/default',
-    'menus/menu.jpg': 'http://127.0.0.1:8000/storage/menus/menu.jpg',
+    'menus/menu.jpg': 'http://127.0.0.1:8000/api/media/menus/menu.jpg',
     'ingredients/item.jpg':
-        'http://127.0.0.1:8000/storage/ingredients/item.jpg',
-    'avatars/person.jpg': 'http://127.0.0.1:8000/storage/avatars/person.jpg',
-    'vendors/logo.png': 'http://127.0.0.1:8000/storage/vendors/logo.png',
+        'http://127.0.0.1:8000/api/media/ingredients/item.jpg',
+    'avatars/person.jpg': 'http://127.0.0.1:8000/api/media/avatars/person.jpg',
+    'vendors/logo.png': 'http://127.0.0.1:8000/api/media/vendors/logo.png',
     'media/menus/menu.jpg':
-        'http://127.0.0.1:8000/storage/media/menus/menu.jpg',
+        'http://127.0.0.1:8000/api/media/media/menus/menu.jpg',
     'menu.jpg': 'assets/images/menu.jpg',
     '': null,
     '   ': null,

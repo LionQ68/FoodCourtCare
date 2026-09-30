@@ -8,4 +8,7 @@ abstract class OrderRepository {
   Future<String> getOrderStatus(int id);
   Future<void> cancelOrder(int id);
   Future<void> reorder(int id);
+  Future<OrderReview> createReview(int orderId, int rating, String? comment);
+  Future<OrderReview> updateReview(int reviewId, int rating, String? comment);
+  Future<void> deleteReview(int reviewId);
 }

@@ -76,6 +76,8 @@ class MenuService
                     );
                 }
 
+                app(ApprovalNotificationService::class)->notify($menu, 'pending', true);
+
                 return $this->loadMenu($menu);
             });
         } catch (Throwable $error) {

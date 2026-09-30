@@ -27,7 +27,7 @@ class IngredientStoreRequest extends FormRequest
             'fat_100g' => 'required|numeric|min:0|max:999999.99',
             'sugar_100g' => 'required|numeric|min:0|max:999999.99',
             'sodium_100g' => 'required|numeric|min:0|max:999999.99',
-            'nutrition_source' => 'nullable|string|in:USDA,ThaiFDA,AI,Manual',
+            'nutrition_source' => 'nullable|string|in:USDA,ThaiFDA,ThaiFCD,MEXT,Manufacturer,ReferenceRule,AI,Manual',
             'cost_per_unit' => 'nullable|numeric|min:0|max:999999.99',
             'supplier' => 'nullable|string|max:150',
             'barcode' => 'nullable|string|max:100',
@@ -36,6 +36,10 @@ class IngredientStoreRequest extends FormRequest
             'image_file' => 'nullable|image|max:5120', // max 5MB
             'aliases' => 'nullable|array|max:50',
             'aliases.*' => 'required|string|max:150|distinct',
+            'nutrient_values' => 'nullable|array|max:26',
+            'nutrient_values.*.code' => 'required|string|distinct|exists:nutrient_definitions,code',
+            'nutrient_values.*.value' => 'nullable|numeric|min:0|max:999999.9999',
+            'nutrient_values.*.status' => 'required|string|in:available,not_analysed,trace',
         ];
     }
 }

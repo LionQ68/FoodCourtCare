@@ -16,6 +16,20 @@ use Throwable;
  */
 class HealthRankingService
 {
+    /** Disease slugs with implemented, testable automatic menu rules. */
+    private const AUTOMATICALLY_SCREENED_DISEASES = [
+        'diabetes',
+        'hypertension',
+        'heart-disease',
+        'kidney',
+        'cholesterol',
+        'fatty-liver',
+        'obesity',
+        'gout',
+        'gastritis',
+        'food-allergy',
+    ];
+
     private const MAX_SUGAR_PER_SERVING_G = 8.0;
 
     private const MAX_CARBS_PER_SERVING_G = 60.0;
@@ -72,7 +86,10 @@ class HealthRankingService
                 'vendor_menu_id' => $menu->id,
                 'reason' => $reasons[0],
                 'reasons' => $reasons,
-                'warnings' => $this->allergenConflictService->getWarningsForMenu($user, $menu),
+                'warnings' => array_values(array_unique(array_merge(
+                    $this->allergenConflictService->getWarningsForMenu($user, $menu),
+                    $this->getDiseaseScreeningCautions($user)
+                ))),
                 'filter_basis' => ['diseases', 'allergies'],
                 'matched_conditions' => $result['matched_conditions'],
                 'score' => $ranking['score'],
@@ -188,6 +205,253 @@ class HealthRankingService
     }
 
     /**
+     * Conditions without a validated automatic rule remain selectable in the
+     * health profile, but must never be silently presented as screened-safe.
+     *
+     * @return string[]
+     */
+    public function getDiseaseScreeningCautions(User $user): array
+    {
+        $user->loadMissing('diseases');
+
+        $unassessed = $user->diseases
+            ->filter(fn ($disease) => ! in_array(
+                strtolower(trim((string) $disease->slug)),
+                self::AUTOMATICALLY_SCREENED_DISEASES,
+                true
+            ))
+            ->pluck('name')
+            ->map(fn ($name) => trim((string) $name))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($unassessed === []) {
+            return [];
+        }
+
+        return [
+            'ยังไม่มีเกณฑ์คัดกรองเมนูอัตโนมัติสำหรับ '.implode(', ', $unassessed).'; โปรดใช้คำแนะนำของแพทย์หรือนักกำหนดอาหาร',
+        ];
+    }
+
+    /**
+     * Return an explanation for every disease rule that rejected the menu.
+     * The existing name-only conflict response is intentionally retained for
+     * backward compatibility; this payload is for detail screens.
+     *
+     * @return array<int, array{disease: string, disease_slug: string, reasons: string[]}>
+     */
+    public function getDiseaseConflictDetailsForMenu(User $user, VendorMenu $menu): array
+    {
+        $user->loadMissing(['diseases', 'healthProfile']);
+        $result = $this->evaluateDiseaseCompatibility($user, $menu);
+        $conflictingSlugs = $result['conflicting_conditions'] ?? [];
+        if ($conflictingSlugs === []) {
+            return [];
+        }
+
+        $diseasesBySlug = $user->diseases->keyBy(
+            fn ($disease) => strtolower(trim((string) $disease->slug))
+        );
+
+        try {
+            $nutrition = $this->servingNutritionService
+                ->resolveServingNutrition($menu)['nutrition_per_serving'] ?? null;
+        } catch (Throwable) {
+            $nutrition = null;
+        }
+
+        return array_values(array_map(function (string $slug) use (
+            $user,
+            $menu,
+            $nutrition,
+            $diseasesBySlug
+        ): array {
+            $disease = $diseasesBySlug->get($slug);
+            $name = (string) ($disease?->name ?? $slug);
+            if ($slug === 'kidney') {
+                $stage = (string) ($disease?->pivot?->stage_code ?? 'unknown');
+                if ($stage !== '' && $stage !== 'unknown') {
+                    $name .= " (ระยะ {$stage})";
+                }
+            }
+
+            return [
+                'disease' => $name,
+                'disease_slug' => $slug,
+                'reasons' => $this->diseaseConflictReasons(
+                    $slug,
+                    $user,
+                    $menu,
+                    is_array($nutrition) ? $nutrition : null
+                ),
+            ];
+        }, $conflictingSlugs));
+    }
+
+    /** @return string[] */
+    private function diseaseConflictReasons(
+        string $slug,
+        User $user,
+        VendorMenu $menu,
+        ?array $nutrition
+    ): array {
+        $reasons = match ($slug) {
+            'diabetes' => array_filter([
+                $this->aboveLimitReason($nutrition, 'sugar', 'น้ำตาล', self::MAX_SUGAR_PER_SERVING_G, 'กรัม'),
+                $this->aboveLimitReason($nutrition, 'carbohydrate', 'คาร์โบไฮเดรต', self::MAX_CARBS_PER_SERVING_G, 'กรัม'),
+            ]),
+            'hypertension', 'heart-disease' => array_filter([
+                $this->aboveLimitReason($nutrition, 'sodium', 'โซเดียม', self::MAX_SODIUM_PER_SERVING_MG, 'มก.'),
+            ]),
+            'kidney' => array_filter([
+                $this->aboveLimitReason($nutrition, 'sodium', 'โซเดียม', self::MAX_SODIUM_PER_SERVING_MG, 'มก.'),
+                $this->aboveLimitReason(
+                    $nutrition,
+                    'protein',
+                    'โปรตีน',
+                    $this->kidneyProteinLimit($user),
+                    'กรัม'
+                ),
+            ]),
+            'cholesterol', 'fatty-liver' => $this->fatRatioConflictReasons($nutrition),
+            'obesity' => array_filter([
+                $this->aboveLimitReason(
+                    $nutrition,
+                    'calories',
+                    'พลังงาน',
+                    self::MAX_ENERGY_PER_SERVING_FOR_OBESITY_KCAL,
+                    'กิโลแคลอรี'
+                ),
+                $this->aboveLimitReason($nutrition, 'sugar', 'น้ำตาล', self::MAX_SUGAR_PER_SERVING_G, 'กรัม'),
+            ]),
+            'gout' => $this->goutConflictReasons($menu),
+            'gastritis' => $this->gastritisConflictReasons($menu),
+            default => ['ระบบยังไม่มีเกณฑ์ที่ยืนยันความเหมาะสมสำหรับโรคนี้ จึงไม่แนะนำเมนูนี้'],
+        };
+
+        $reasons = array_values($reasons);
+
+        return $reasons !== []
+            ? $reasons
+            : ['ข้อมูลโภชนาการหรือส่วนประกอบยังไม่ครบ จึงไม่สามารถยืนยันว่าเมนูนี้เหมาะสมได้'];
+    }
+
+    private function aboveLimitReason(
+        ?array $nutrition,
+        string $key,
+        string $label,
+        float $maximum,
+        string $unit
+    ): ?string {
+        if (! is_array($nutrition)
+            || ! array_key_exists($key, $nutrition)
+            || ! is_numeric($nutrition[$key])
+            || (float) $nutrition[$key] < 0) {
+            return "ไม่มีข้อมูล{$label}ที่ใช้ตรวจสอบเกณฑ์";
+        }
+
+        $value = (float) $nutrition[$key];
+        if ($value <= $maximum) {
+            return null;
+        }
+
+        return sprintf(
+            '%s %s %s/จาน สูงกว่าเกณฑ์ไม่เกิน %s %s/จาน',
+            $label,
+            $this->formatNutritionNumber($value),
+            $unit,
+            $this->formatNutritionNumber($maximum),
+            $unit
+        );
+    }
+
+    /** @return string[] */
+    private function fatRatioConflictReasons(?array $nutrition): array
+    {
+        if (! is_array($nutrition)
+            || ! isset($nutrition['calories'], $nutrition['fat'])
+            || ! is_numeric($nutrition['calories'])
+            || ! is_numeric($nutrition['fat'])
+            || (float) $nutrition['calories'] <= 0
+            || (float) $nutrition['fat'] < 0) {
+            return ['ไม่มีข้อมูลพลังงานหรือไขมันที่ใช้ตรวจสอบสัดส่วนพลังงานจากไขมัน'];
+        }
+
+        $ratio = (((float) $nutrition['fat'] * 9) / (float) $nutrition['calories']) * 100;
+
+        return $ratio > self::MAX_FAT_ENERGY_RATIO * 100
+            ? [sprintf(
+                'พลังงานจากไขมัน %s%% สูงกว่าเกณฑ์ไม่เกิน %s%% ต่อจาน',
+                $this->formatNutritionNumber($ratio),
+                $this->formatNutritionNumber(self::MAX_FAT_ENERGY_RATIO * 100)
+            )]
+            : [];
+    }
+
+    /** @return string[] */
+    private function goutConflictReasons(VendorMenu $menu): array
+    {
+        $ingredients = $menu->food?->activeRecipe?->ingredients;
+        if (! $ingredients || $ingredients->isEmpty()) {
+            return ['ไม่มีข้อมูลส่วนประกอบที่ใช้ตรวจสอบวัตถุดิบพิวรีนสูง'];
+        }
+
+        $matches = [];
+        foreach ($ingredients as $recipeIngredient) {
+            $ingredient = $recipeIngredient->ingredient;
+            $displayName = trim((string) ($ingredient?->name_th ?: $ingredient?->name));
+            $searchName = mb_strtolower(trim(
+                (string) ($ingredient?->name ?? '').' '.(string) ($ingredient?->name_th ?? '')
+            ));
+            if ($searchName === '') {
+                continue;
+            }
+
+            foreach (self::GOUT_HIGH_PURINE_KEYWORDS as $keyword) {
+                if (str_contains($searchName, mb_strtolower($keyword))) {
+                    $matches[] = $displayName !== '' ? $displayName : $keyword;
+                    break;
+                }
+            }
+        }
+
+        $matches = array_values(array_unique($matches));
+
+        return $matches !== []
+            ? ['พบวัตถุดิบในกลุ่มพิวรีนสูง: '.implode(', ', $matches)]
+            : ['ข้อมูลส่วนประกอบบางรายการไม่เพียงพอสำหรับตรวจสอบพิวรีน'];
+    }
+
+    /** @return string[] */
+    private function gastritisConflictReasons(VendorMenu $menu): array
+    {
+        $matches = $menu->food?->tasteTags
+            ?->flatMap(fn ($tag) => [$tag->name, $tag->slug])
+            ->map(fn ($value) => trim((string) $value))
+            ->filter(fn (string $value) => str_contains(mb_strtolower($value), 'spicy')
+                || str_contains(mb_strtolower($value), 'sour')
+                || str_contains(mb_strtolower($value), 'เผ็ด')
+                || str_contains(mb_strtolower($value), 'เปรี้ยว'))
+            ->unique()
+            ->values()
+            ->all() ?? [];
+
+        return $matches !== []
+            ? ['พบรสชาติที่อาจกระตุ้นอาการ: '.implode(', ', $matches)]
+            : ['ไม่มีข้อมูลรสชาติที่เพียงพอสำหรับยืนยันความเหมาะสม'];
+    }
+
+    private function formatNutritionNumber(float $value): string
+    {
+        return abs($value - round($value)) < 0.001
+            ? number_format($value, 0, '.', ',')
+            : number_format($value, 1, '.', ',');
+    }
+
+    /**
      * @return array{compatible: bool, matched_conditions: array<int, string>, conflicting_conditions: array<int, string>}
      */
     private function evaluateDiseaseCompatibility(User $user, VendorMenu $menu): array
@@ -259,9 +523,10 @@ class HealthRankingService
                 // Food-allergy disease is enforced from the member's explicit
                 // allergen records by AllergenConflictService.
                 'food-allergy' => true,
-                // Unknown disease types are not silently treated as evidence
-                // that a menu is compatible.
-                default => false,
+                // Unsupported conditions remain visible with an explicit
+                // caution from getDiseaseScreeningCautions(). Rejecting every
+                // menu here would incorrectly claim a medical conflict.
+                default => true,
             };
 
             if (! $compatible) {
@@ -270,7 +535,9 @@ class HealthRankingService
                 continue;
             }
 
-            $matchedConditions[] = $slug;
+            if (in_array($slug, self::AUTOMATICALLY_SCREENED_DISEASES, true)) {
+                $matchedConditions[] = $slug;
+            }
         }
 
         return [
@@ -380,6 +647,15 @@ class HealthRankingService
 
         if ($user->allergens->isNotEmpty()) {
             $reasons[] = 'ไม่พบความขัดแย้งกับรายการแพ้อาหารที่คุณระบุ';
+        }
+
+        $hasUnsupportedDisease = $user->diseases->contains(fn ($disease) => ! in_array(
+            strtolower(trim((string) $disease->slug)),
+            self::AUTOMATICALLY_SCREENED_DISEASES,
+            true
+        ));
+        if ($matchedConditions === [] && $hasUnsupportedDisease) {
+            $reasons[] = 'มีโรคประจำตัวที่ยังไม่มีเกณฑ์คัดกรองเมนูอัตโนมัติ';
         }
 
         if ($reasons === []) {

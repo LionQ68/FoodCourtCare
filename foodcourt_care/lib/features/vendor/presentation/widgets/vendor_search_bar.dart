@@ -6,6 +6,7 @@ class VendorSearchBar extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final String hintText;
   final VoidCallback? onClear;
+  final Color? borderColor;
 
   const VendorSearchBar({
     super.key,
@@ -13,6 +14,7 @@ class VendorSearchBar extends StatelessWidget {
     this.onChanged,
     required this.hintText,
     this.onClear,
+    this.borderColor,
   });
 
   @override
@@ -21,7 +23,10 @@ class VendorSearchBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5E7EB), width: 1.0),
+        border: Border.all(
+          color: borderColor ?? const Color(0xFFE5E7EB),
+          width: 1.0,
+        ),
       ),
       child: TextField(
         controller: controller,
@@ -29,11 +34,22 @@ class VendorSearchBar extends StatelessWidget {
         style: const TextStyle(fontSize: 13, color: AppTheme.textDarkGray),
         decoration: InputDecoration(
           hintText: hintText,
-          hintStyle: const TextStyle(color: AppTheme.textLightGray, fontSize: 12),
-          prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.textLightGray, size: 20),
+          hintStyle: const TextStyle(
+            color: AppTheme.textLightGray,
+            fontSize: 12,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: AppTheme.textLightGray,
+            size: 20,
+          ),
           suffixIcon: controller.text.isNotEmpty
               ? IconButton(
-                  icon: const Icon(Icons.clear_rounded, color: AppTheme.textLightGray, size: 18),
+                  icon: const Icon(
+                    Icons.clear_rounded,
+                    color: AppTheme.textLightGray,
+                    size: 18,
+                  ),
                   onPressed: () {
                     controller.clear();
                     if (onChanged != null) onChanged!('');
@@ -42,7 +58,10 @@ class VendorSearchBar extends StatelessWidget {
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
         ),
       ),
     );

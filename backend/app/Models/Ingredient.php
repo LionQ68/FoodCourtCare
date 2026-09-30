@@ -119,4 +119,20 @@ class Ingredient extends Model
     {
         return $this->hasMany(IngredientAlias::class, 'ingredient_id');
     }
+
+    public function sourceReferences()
+    {
+        return $this->hasMany(IngredientSourceReference::class, 'ingredient_id');
+    }
+
+    public function primarySourceReference()
+    {
+        return $this->hasOne(IngredientSourceReference::class, 'ingredient_id')
+            ->where('is_primary', true);
+    }
+
+    public function nutrientValues()
+    {
+        return $this->hasMany(IngredientNutrientValue::class, 'ingredient_id');
+    }
 }

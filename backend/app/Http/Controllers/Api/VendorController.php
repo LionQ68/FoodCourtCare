@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\VendorRequest;
 use App\Http\Resources\VendorResource;
 use App\Models\Vendor;
+use App\Services\ApprovalNotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -27,22 +29,28 @@ class VendorController extends Controller
 
     public function index()
     {
-        return VendorResource::collection(Vendor::query()->where('is_active', true)->withCount('reviews')->latest()->paginate());
+        return VendorResource::collection($this->withPublishedReviewStats(
+            Vendor::query()->where('is_active', true)
+        )->latest()->paginate());
     }
 
     public function show(Vendor $vendor)
     {
-        return new VendorResource($vendor->load(['menus', 'reviews']));
+        return new VendorResource($this->loadPublishedReviewStats($vendor->load('menus')));
     }
 
     public function popular()
     {
-        return VendorResource::collection(Vendor::query()->orderByDesc('rating')->limit(10)->get());
+        return VendorResource::collection($this->withPublishedReviewStats(
+            Vendor::query()
+        )->orderByDesc('reviews_avg_rating')->limit(10)->get());
     }
 
     public function search(Request $request)
     {
-        return VendorResource::collection(Vendor::query()->where('name', 'like', '%'.$request->query('q').'%')->paginate());
+        return VendorResource::collection($this->withPublishedReviewStats(
+            Vendor::query()->where('name', 'like', '%'.$request->query('q').'%')
+        )->paginate());
     }
 
     public function store(VendorRequest $request)
@@ -51,7 +59,16 @@ class VendorController extends Controller
         $data['user_id'] = $request->user()->id;
         $data['slug'] = $this->makeUniqueSlug($data['name']);
 
-        return new VendorResource(Vendor::query()->create($data));
+        $vendor = DB::transaction(function () use ($data) {
+            $vendor = Vendor::query()->create($data)->refresh();
+            if ($vendor->status === 'pending') {
+                app(ApprovalNotificationService::class)->notify($vendor, 'pending', true);
+            }
+
+            return $vendor;
+        });
+
+        return new VendorResource($vendor);
     }
 
     public function update(VendorRequest $request, Vendor $vendor)
@@ -63,7 +80,7 @@ class VendorController extends Controller
 
         $vendor->update($data);
 
-        return new VendorResource($vendor->refresh());
+        return new VendorResource($this->loadPublishedReviewStats($vendor->refresh()));
     }
 
     public function destroy(Vendor $vendor)
@@ -89,7 +106,7 @@ class VendorController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => new VendorResource($vendor),
+            'data' => new VendorResource($this->loadPublishedReviewStats($vendor)),
         ]);
     }
 
@@ -150,28 +167,28 @@ class VendorController extends Controller
             }
         }
 
-        if ($request->has('logo') && ($request->input('logo') === '' || $request->input('logo') === null)) {
-            if ($vendor->logo) {
-                Storage::disk('public')->delete($vendor->logo);
-            }
-            $updateData['logo'] = null;
-        } elseif ($request->hasFile('logo')) {
+        if ($request->hasFile('logo')) {
             if ($vendor->logo) {
                 Storage::disk('public')->delete($vendor->logo);
             }
             $updateData['logo'] = $request->file('logo')->store('vendors', 'public');
+        } elseif ($request->has('logo') && ($request->input('logo') === '' || $request->input('logo') === null)) {
+            if ($vendor->logo) {
+                Storage::disk('public')->delete($vendor->logo);
+            }
+            $updateData['logo'] = null;
         }
 
-        if ($request->has('cover_image') && ($request->input('cover_image') === '' || $request->input('cover_image') === null)) {
-            if ($vendor->cover_image) {
-                Storage::disk('public')->delete($vendor->cover_image);
-            }
-            $updateData['cover_image'] = null;
-        } elseif ($request->hasFile('cover_image')) {
+        if ($request->hasFile('cover_image')) {
             if ($vendor->cover_image) {
                 Storage::disk('public')->delete($vendor->cover_image);
             }
             $updateData['cover_image'] = $request->file('cover_image')->store('vendors', 'public');
+        } elseif ($request->has('cover_image') && ($request->input('cover_image') === '' || $request->input('cover_image') === null)) {
+            if ($vendor->cover_image) {
+                Storage::disk('public')->delete($vendor->cover_image);
+            }
+            $updateData['cover_image'] = null;
         }
 
         if ($request->hasFile('payment_qr')) {
@@ -185,8 +202,28 @@ class VendorController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => new VendorResource($vendor->refresh()),
+            'data' => new VendorResource($this->loadPublishedReviewStats($vendor->refresh())),
         ]);
+    }
+
+    private function withPublishedReviewStats($query)
+    {
+        return $query
+            ->withCount(['reviews' => fn ($reviewQuery) => $reviewQuery->published()])
+            ->withAvg(
+                ['reviews as reviews_avg_rating' => fn ($reviewQuery) => $reviewQuery->published()],
+                'rating'
+            );
+    }
+
+    private function loadPublishedReviewStats(Vendor $vendor): Vendor
+    {
+        return $vendor
+            ->loadCount(['reviews' => fn ($query) => $query->published()])
+            ->loadAvg(
+                ['reviews as reviews_avg_rating' => fn ($query) => $query->published()],
+                'rating'
+            );
     }
 
     private function makeUniqueSlug(string $name, ?int $ignoreVendorId = null): string

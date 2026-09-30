@@ -80,6 +80,13 @@ class CheckoutService
             // 3. Create session. Promotion columns remain for historical compatibility,
             // but new Vendor ordering does not apply or snapshot promotions.
             $expirationMin = (int) config('pricing.checkout_expiration_minutes', 15);
+            $pricingSnapshot = $pricing;
+            $pricingSnapshot['source_cart_item_ids'] = $cartItems
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+
             $session = CheckoutSession::create([
                 'uuid' => (string) Str::uuid(),
                 'user_id' => $user->id,
@@ -89,7 +96,7 @@ class CheckoutService
                 'vat' => $pricing['vat'],
                 'grand_total' => $pricing['grand_total'],
                 'promotion_snapshot' => null,
-                'pricing_snapshot' => $pricing,
+                'pricing_snapshot' => $pricingSnapshot,
                 'status' => 'draft',
                 'expires_at' => now()->addMinutes($expirationMin),
             ]);
@@ -141,8 +148,9 @@ class CheckoutService
                 ]);
             }
 
-            // 5. Clear user's Cart after successful checkout session creation
-            $this->cartService->clearCart($user);
+            // Keep the source items visible while payment is pending. Only the
+            // snapshotted rows are removed after every payment for this
+            // checkout has been confirmed as paid.
 
             return $session->load('items');
         });

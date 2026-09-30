@@ -2,12 +2,14 @@ class MenuHealthAssessment {
   final String status;
   final List<String> allergyConflicts;
   final List<String> diseaseConflicts;
+  final List<MenuDiseaseConflictDetail> diseaseConflictDetails;
   final List<String> cautions;
 
   const MenuHealthAssessment({
     this.status = 'safe',
     this.allergyConflicts = const [],
     this.diseaseConflicts = const [],
+    this.diseaseConflictDetails = const [],
     this.cautions = const [],
   });
 
@@ -27,7 +29,41 @@ class MenuHealthAssessment {
       status: json['status']?.toString() ?? 'safe',
       allergyConflicts: strings(json['allergy_conflicts']),
       diseaseConflicts: strings(json['disease_conflicts']),
+      diseaseConflictDetails: json['disease_conflict_details'] is List
+          ? (json['disease_conflict_details'] as List)
+                .whereType<Map>()
+                .map(
+                  (item) => MenuDiseaseConflictDetail.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList()
+          : const [],
       cautions: strings(json['cautions']),
+    );
+  }
+}
+
+class MenuDiseaseConflictDetail {
+  final String disease;
+  final String diseaseSlug;
+  final List<String> reasons;
+
+  const MenuDiseaseConflictDetail({
+    required this.disease,
+    required this.diseaseSlug,
+    this.reasons = const [],
+  });
+
+  factory MenuDiseaseConflictDetail.fromJson(Map<String, dynamic> json) {
+    final reasons = json['reasons'];
+
+    return MenuDiseaseConflictDetail(
+      disease: json['disease']?.toString() ?? '',
+      diseaseSlug: json['disease_slug']?.toString() ?? '',
+      reasons: reasons is List
+          ? reasons.map((item) => item.toString()).toList()
+          : const [],
     );
   }
 }
@@ -54,6 +90,42 @@ class DailyNutritionExceedance {
   });
 }
 
+class MenuNutrientValue {
+  final String code;
+  final String name;
+  final String nameTh;
+  final String unit;
+  final double? value;
+  final String status;
+
+  const MenuNutrientValue({
+    required this.code,
+    required this.name,
+    required this.nameTh,
+    required this.unit,
+    required this.value,
+    required this.status,
+  });
+
+  bool get hasValue => value != null;
+  bool get isPartial => status == 'partial';
+
+  factory MenuNutrientValue.fromJson(Map<String, dynamic> json) {
+    final rawValue = json['value'];
+
+    return MenuNutrientValue(
+      code: json['code']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      nameTh: json['name_th']?.toString() ?? '',
+      unit: json['unit']?.toString() ?? '',
+      value: rawValue is num
+          ? rawValue.toDouble()
+          : double.tryParse(rawValue?.toString() ?? ''),
+      status: json['status']?.toString() ?? 'not_analysed',
+    );
+  }
+}
+
 const _dailyNutrientMetadata =
     <({String key, String label, String unit, bool isUpperLimit})>[
       (key: 'calories', label: 'พลังงาน', unit: 'kcal', isUpperLimit: false),
@@ -74,6 +146,7 @@ class MenuNutritionImpact {
   final int quantity;
   final Map<String, double> today;
   final Map<String, double> menuNutrition;
+  final List<MenuNutrientValue> menuNutrientValues;
   final Map<String, double> afterMenu;
   final Map<String, double> goal;
   final Map<String, double> remainingAfter;
@@ -88,6 +161,7 @@ class MenuNutritionImpact {
     required this.quantity,
     this.today = const {},
     this.menuNutrition = const {},
+    this.menuNutrientValues = const [],
     this.afterMenu = const {},
     this.goal = const {},
     this.remainingAfter = const {},
@@ -144,6 +218,15 @@ class MenuNutritionImpact {
       quantity: int.tryParse(json['quantity']?.toString() ?? '') ?? 1,
       today: numbers(json['today']),
       menuNutrition: numbers(json['menu_nutrition']),
+      menuNutrientValues:
+          (json['menu_nutrient_values'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map(
+                (item) =>
+                    MenuNutrientValue.fromJson(Map<String, dynamic>.from(item)),
+              )
+              .toList(growable: false) ??
+          const [],
       afterMenu: numbers(json['after_menu']),
       goal: numbers(json['goal']),
       remainingAfter: numbers(json['remaining_after']),

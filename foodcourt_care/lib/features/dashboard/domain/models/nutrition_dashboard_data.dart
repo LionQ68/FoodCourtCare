@@ -33,6 +33,130 @@ class NutritionValues {
   }
 }
 
+class NutritionReferenceSource {
+  final String code;
+  final String organization;
+  final String title;
+  final int? year;
+  final String url;
+
+  const NutritionReferenceSource({
+    required this.code,
+    required this.organization,
+    required this.title,
+    required this.year,
+    required this.url,
+  });
+
+  factory NutritionReferenceSource.fromJson(Map<String, dynamic> json) =>
+      NutritionReferenceSource(
+        code: json['code']?.toString() ?? '',
+        organization: json['organization']?.toString() ?? '',
+        title: json['title']?.toString() ?? '',
+        year: int.tryParse(json['year']?.toString() ?? ''),
+        url: json['url']?.toString() ?? '',
+      );
+}
+
+class DashboardNutrient {
+  final String code;
+  final String name;
+  final String nameTh;
+  final String unit;
+  final String targetType;
+  final double? consumed;
+  final double? minimum;
+  final double? target;
+  final double? maximum;
+  final String dataStatus;
+  final List<String> notes;
+  final List<NutritionReferenceSource> sources;
+
+  const DashboardNutrient({
+    required this.code,
+    required this.name,
+    required this.nameTh,
+    required this.unit,
+    required this.targetType,
+    required this.consumed,
+    required this.minimum,
+    required this.target,
+    required this.maximum,
+    required this.dataStatus,
+    required this.notes,
+    required this.sources,
+  });
+
+  factory DashboardNutrient.fromJson(Map<String, dynamic> json) =>
+      DashboardNutrient(
+        code: json['code']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        nameTh: json['name_th']?.toString() ?? '',
+        unit: json['unit']?.toString() ?? '',
+        targetType: json['target_type']?.toString() ?? 'monitor_only',
+        consumed: double.tryParse(json['consumed']?.toString() ?? ''),
+        minimum: double.tryParse(json['minimum']?.toString() ?? ''),
+        target: double.tryParse(json['target']?.toString() ?? ''),
+        maximum: double.tryParse(json['maximum']?.toString() ?? ''),
+        dataStatus: json['data_status']?.toString() ?? 'not_analysed',
+        notes: (json['notes'] as List<dynamic>? ?? const [])
+            .map((value) => value.toString())
+            .toList(),
+        sources: (json['sources'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map(
+              (value) => NutritionReferenceSource.fromJson(_asStringMap(value)),
+            )
+            .toList(),
+      );
+
+  bool get isUpperLimit => const {
+    'upper_limit',
+    'proxy_upper_limit',
+    'clinical_upper_limit',
+  }.contains(targetType);
+
+  bool get isMinimumGoal => targetType == 'minimum';
+
+  bool get isReachGoal => !isUpperLimit && targetType != 'monitor_only';
+
+  double? get goalValue {
+    if (isUpperLimit) return maximum ?? target ?? minimum;
+    if (isMinimumGoal) return minimum ?? target ?? maximum;
+    return target ?? minimum ?? maximum;
+  }
+}
+
+class EnergyCalculation {
+  final double bmr;
+  final double pal;
+  final double tdee;
+  final String sexForNutrition;
+  final List<NutritionReferenceSource> sources;
+
+  const EnergyCalculation({
+    required this.bmr,
+    required this.pal,
+    required this.tdee,
+    required this.sexForNutrition,
+    required this.sources,
+  });
+
+  factory EnergyCalculation.fromJson(Map<String, dynamic> json) =>
+      EnergyCalculation(
+        bmr: double.tryParse(json['bmr_kcal']?.toString() ?? '') ?? 0,
+        pal: double.tryParse(json['pal']?.toString() ?? '') ?? 0,
+        tdee: double.tryParse(json['tdee_kcal']?.toString() ?? '') ?? 0,
+        sexForNutrition: json['sex_for_nutrition']?.toString() ?? 'unspecified',
+        sources: (json['sources'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map(
+              (value) => NutritionReferenceSource.fromJson(_asStringMap(value)),
+            )
+            .toList(),
+      );
+}
+
 class WaterIntake {
   final int current;
   final int goal;
@@ -121,11 +245,15 @@ class HealthProfileReference {
   final int id;
   final String name;
   final String slug;
+  final String? stageCode;
+  final String? secondaryStageCode;
 
   const HealthProfileReference({
     required this.id,
     required this.name,
     required this.slug,
+    this.stageCode,
+    this.secondaryStageCode,
   });
 
   factory HealthProfileReference.fromJson(Map<String, dynamic> json) {
@@ -133,6 +261,8 @@ class HealthProfileReference {
       id: int.tryParse(json['id']?.toString() ?? '') ?? 0,
       name: json['name']?.toString() ?? '',
       slug: json['slug']?.toString() ?? '',
+      stageCode: json['stage_code']?.toString(),
+      secondaryStageCode: json['secondary_stage_code']?.toString(),
     );
   }
 }
@@ -437,6 +567,8 @@ class NutritionDashboardData {
   final NutritionHistorySummary historySummary;
   final List<HealthInsight> healthInsights;
   final RiskAssessment riskAssessment;
+  final List<DashboardNutrient> nutrients;
+  final EnergyCalculation? energyCalculation;
 
   const NutritionDashboardData({
     required this.today,
@@ -453,6 +585,8 @@ class NutritionDashboardData {
     required this.historySummary,
     required this.healthInsights,
     required this.riskAssessment,
+    this.nutrients = const [],
+    this.energyCalculation,
   });
 
   factory NutritionDashboardData.fromJson(Map<String, dynamic> json) {
@@ -504,6 +638,15 @@ class NutritionDashboardData {
       riskAssessment: RiskAssessment.fromJson(
         _asStringMap(json['risk_assessment']),
       ),
+      nutrients: (json['nutrients'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((value) => DashboardNutrient.fromJson(_asStringMap(value)))
+          .toList(),
+      energyCalculation: _asStringMap(json['energy_calculation']).isEmpty
+          ? null
+          : EnergyCalculation.fromJson(
+              _asStringMap(json['energy_calculation']),
+            ),
     );
   }
 
@@ -523,6 +666,8 @@ class NutritionDashboardData {
       historySummary: historySummary,
       healthInsights: healthInsights,
       riskAssessment: riskAssessment,
+      nutrients: nutrients,
+      energyCalculation: energyCalculation,
     );
   }
 }

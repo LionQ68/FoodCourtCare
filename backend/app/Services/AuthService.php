@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Models\WebPushSubscription;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -48,6 +49,9 @@ class AuthService extends BaseService
 
         if ($user->hasRole('vendor')) {
             $vendor = $user->vendors()->first();
+            if (! $vendor && $user->vendors()->onlyTrashed()->exists()) {
+                abort(403, 'Your shop has been moved to trash by the administrator.');
+            }
             if ($vendor) {
                 if ($vendor->status === 'pending') {
                     abort(403, 'Your shop is waiting for administrator approval.');
@@ -64,6 +68,7 @@ class AuthService extends BaseService
 
     public function logout(User $user): void
     {
+        WebPushSubscription::where('user_id', $user->id)->delete();
         $user->tokens()->delete();
     }
 }

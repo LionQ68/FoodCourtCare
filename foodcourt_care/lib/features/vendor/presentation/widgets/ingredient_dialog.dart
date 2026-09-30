@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../theme/app_theme.dart';
 import '../../domain/models/ingredient_model.dart';
+import '../../domain/models/ingredient_nutrient_definition.dart';
 import '../providers/ingredient_provider.dart';
 import '../utils/ingredient_presentation.dart';
 
@@ -40,6 +41,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
   late TextEditingController _fatController;
   late TextEditingController _sugarController;
   late TextEditingController _sodiumController;
+  final Map<String, TextEditingController> _additionalNutrientControllers = {};
 
   int? _selectedCategoryId;
   String _selectedBaseUnit = 'g';
@@ -85,23 +87,29 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
     _notesController = TextEditingController(text: ing?.notes ?? '');
 
     _caloriesController = TextEditingController(
-      text: ing?.calories100g.toString() ?? '0',
+      text: _initialNutrientText(ing, 'energy', ing?.calories100g),
     );
     _proteinController = TextEditingController(
-      text: ing?.protein100g.toString() ?? '0',
+      text: _initialNutrientText(ing, 'protein', ing?.protein100g),
     );
     _carbsController = TextEditingController(
-      text: ing?.carbs100g.toString() ?? '0',
+      text: _initialNutrientText(ing, 'carbohydrate', ing?.carbs100g),
     );
     _fatController = TextEditingController(
-      text: ing?.fat100g.toString() ?? '0',
+      text: _initialNutrientText(ing, 'fat', ing?.fat100g),
     );
     _sugarController = TextEditingController(
-      text: ing?.sugar100g.toString() ?? '0',
+      text: _initialNutrientText(ing, 'sugar', ing?.sugar100g),
     );
     _sodiumController = TextEditingController(
-      text: ing?.sodium100g.toString() ?? '0',
+      text: _initialNutrientText(ing, 'sodium', ing?.sodium100g),
     );
+    for (final definition in ingredientNutrientDefinitions) {
+      if (primaryIngredientNutrientCodes.contains(definition.code)) continue;
+      _additionalNutrientControllers[definition.code] = TextEditingController(
+        text: _initialNutrientText(ing, definition.code, null),
+      );
+    }
 
     if (ing != null) {
       _selectedCategoryId = ing.categoryId;
@@ -134,6 +142,9 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
     _fatController.dispose();
     _sugarController.dispose();
     _sodiumController.dispose();
+    for (final controller in _additionalNutrientControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -161,6 +172,12 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
     _fatController.text = result.fat100g.toString();
     _sugarController.text = result.sugar100g.toString();
     _sodiumController.text = result.sodium100g.toString();
+    for (final entry in _additionalNutrientControllers.entries) {
+      final nutrient = result.nutrientByCode(entry.key);
+      entry.value.text = nutrient?.hasValue == true
+          ? _plainNumber(nutrient!.value!)
+          : '';
+    }
     if (_nameThController.text.trim().isEmpty) {
       _nameThController.text = result.nameTh ?? '';
     }
@@ -210,6 +227,7 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
       'barcode': _barcodeController.text.trim(),
       'notes': _notesController.text.trim(),
       'is_active': (widget.ingredient?.isActive ?? true) ? 1 : 0,
+      'nutrient_values': _buildNutrientPayload(),
     };
 
     try {
@@ -231,6 +249,51 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
       return 'ต้องไม่เกิน $maxLength ตัวอักษร';
     }
     return null;
+  }
+
+  String _initialNutrientText(
+    IngredientModel? ingredient,
+    String code,
+    double? legacyValue,
+  ) {
+    if (ingredient == null) return '';
+    final nutrient = ingredient.nutrientByCode(code);
+    if (nutrient != null) {
+      return nutrient.hasValue ? _plainNumber(nutrient.value!) : '';
+    }
+    return legacyValue == null ? '' : _plainNumber(legacyValue);
+  }
+
+  String _plainNumber(double value) => value == value.truncateToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+
+  TextEditingController _controllerForNutrient(String code) => switch (code) {
+    'energy' => _caloriesController,
+    'protein' => _proteinController,
+    'carbohydrate' => _carbsController,
+    'fat' => _fatController,
+    'sugar' => _sugarController,
+    'sodium' => _sodiumController,
+    _ => _additionalNutrientControllers[code]!,
+  };
+
+  List<Map<String, dynamic>> _buildNutrientPayload() {
+    return ingredientNutrientDefinitions.map((definition) {
+      final raw = _controllerForNutrient(definition.code).text.trim();
+      final value = raw.isEmpty ? null : double.tryParse(raw);
+      return <String, dynamic>{
+        'code': definition.code,
+        'value': value,
+        'status': value == null ? 'not_analysed' : 'available',
+      };
+    }).toList();
+  }
+
+  String? _optionalNumberValidator(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    return _numberValidator(trimmed, 'กรุณากรอกตัวเลขให้ถูกต้อง');
   }
 
   String? _numberValidator(
@@ -283,6 +346,8 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
     final viewport = MediaQuery.sizeOf(context);
 
     return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
       insetPadding: EdgeInsets.symmetric(
         horizontal: viewport.width < 640 ? 16 : 40,
         vertical: 24,
@@ -418,9 +483,13 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                         _responsivePair([
                           TextFormField(
                             controller: _nameController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             decoration: _buildInputDecoration(
-                              'ชื่อวัตถุดิบ *',
+                              'ชื่อภาษาอังกฤษ *',
                               Icons.abc,
                             ),
                             validator: (value) => _requiredText(
@@ -450,9 +519,13 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                         const SizedBox(height: 14),
                         TextFormField(
                           controller: _nameThController,
-                          style: const TextStyle(fontSize: 13),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.black87,
+                            fontWeight: FontWeight.w500,
+                          ),
                           decoration: _buildInputDecoration(
-                            'ชื่อภาษาไทย (ไม่บังคับ)',
+                            'ชื่อภาษาไทย (แสดงเป็นชื่อหลัก)',
                             Icons.translate_rounded,
                           ),
                           validator: (value) {
@@ -470,7 +543,8 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                             isExpanded: true,
                             style: const TextStyle(
                               fontSize: 13,
-                              color: AppTheme.textDarkGray,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
                             ),
                             decoration: _buildInputDecoration(
                               'หมวดหมู่ *',
@@ -493,7 +567,8 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                             isExpanded: true,
                             style: const TextStyle(
                               fontSize: 13,
-                              color: AppTheme.textDarkGray,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
                             ),
                             decoration: _buildInputDecoration(
                               'หน่วยน้ำหนักหลัก *',
@@ -517,7 +592,8 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                             isExpanded: true,
                             style: const TextStyle(
                               fontSize: 13,
-                              color: AppTheme.textDarkGray,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
                             ),
                             decoration: _buildInputDecoration(
                               'หน่วยการใช้จริง *',
@@ -535,7 +611,11 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                           ),
                           TextFormField(
                             controller: _weightController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -554,7 +634,11 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                           const SizedBox(height: 14),
                           TextFormField(
                             controller: _densityController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -575,7 +659,11 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                         const SizedBox(height: 14),
                         TextFormField(
                           controller: _notesController,
-                          style: const TextStyle(fontSize: 13),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.black87,
+                            fontWeight: FontWeight.w500,
+                          ),
                           maxLines: 2,
                           decoration: _buildInputDecoration(
                             'หมายเหตุ/คำอธิบายเพิ่ม',
@@ -592,93 +680,211 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                             color: AppTheme.primaryColor,
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'แหล่งข้อมูล: $_nutritionSource • ช่องที่เว้นว่างจะบันทึกเป็น “ไม่มีข้อมูลวิเคราะห์”',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: AppTheme.textMediumGray,
+                          ),
+                        ),
                         const SizedBox(height: 14),
                         _responsivePair([
                           TextFormField(
                             controller: _caloriesController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             decoration: _buildInputDecoration(
-                              'แคลอรี (kcal) *',
+                              'พลังงานทั้งหมด (kcal)',
                               Icons.bolt_outlined,
                             ),
-                            validator: (value) =>
-                                _numberValidator(value, 'กรุณากรอกแคลอรี'),
+                            validator: _optionalNumberValidator,
                           ),
                           TextFormField(
                             controller: _proteinController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             decoration: _buildInputDecoration(
-                              'โปรตีน (กรัม) *',
+                              'โปรตีน (g)',
                               Icons.fitness_center_outlined,
                             ),
-                            validator: (value) =>
-                                _numberValidator(value, 'กรุณากรอกโปรตีน'),
+                            validator: _optionalNumberValidator,
                           ),
                         ]),
                         const SizedBox(height: 14),
                         _responsivePair([
                           TextFormField(
                             controller: _carbsController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             decoration: _buildInputDecoration(
-                              'คาร์บ (กรัม) *',
+                              'คาร์โบไฮเดรต (g)',
                               Icons.cookie_outlined,
                             ),
-                            validator: (value) =>
-                                _numberValidator(value, 'กรุณากรอกคาร์บ'),
+                            validator: _optionalNumberValidator,
                           ),
                           TextFormField(
                             controller: _fatController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             decoration: _buildInputDecoration(
-                              'ไขมัน (กรัม) *',
+                              'ไขมันทั้งหมด (g)',
                               Icons.water_drop_outlined,
                             ),
-                            validator: (value) =>
-                                _numberValidator(value, 'กรุณากรอกไขมัน'),
+                            validator: _optionalNumberValidator,
                           ),
                         ]),
                         const SizedBox(height: 14),
                         _responsivePair([
                           TextFormField(
                             controller: _sugarController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             decoration: _buildInputDecoration(
-                              'น้ำตาล (กรัม) *',
+                              'น้ำตาล (g)',
                               Icons.cookie_outlined,
                             ),
-                            validator: (value) =>
-                                _numberValidator(value, 'กรุณากรอกน้ำตาล'),
+                            validator: _optionalNumberValidator,
                           ),
                           TextFormField(
                             controller: _sodiumController,
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w500,
+                            ),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             decoration: _buildInputDecoration(
-                              'โซเดียม (มิลลิกรัม) *',
+                              'โซเดียม (mg)',
                               Icons.soup_kitchen_outlined,
                             ),
-                            validator: (value) =>
-                                _numberValidator(value, 'กรุณากรอกโซเดียม'),
+                            validator: _optionalNumberValidator,
                           ),
                         ]),
+                        const SizedBox(height: 12),
+                        Material(
+                          color: const Color(0xFFF9FAFB),
+                          clipBehavior: Clip.antiAlias,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: const BorderSide(color: Color(0xFFE5E7EB)),
+                          ),
+                          child: ExpansionTile(
+                            key: const ValueKey(
+                              'additional-ingredient-nutrients',
+                            ),
+                            tilePadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                            ),
+                            childrenPadding: const EdgeInsets.fromLTRB(
+                              14,
+                              0,
+                              14,
+                              14,
+                            ),
+                            title: const Text(
+                              'วิตามิน แร่ธาตุ และค่าโภชนาการเพิ่มเติม',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.textDarkGray,
+                              ),
+                            ),
+                            subtitle: const Text(
+                              '20 รายการ • เว้นว่างเมื่อไม่มีข้อมูลวิเคราะห์',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: AppTheme.textMediumGray,
+                              ),
+                            ),
+                            children: [
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final definitions =
+                                      ingredientNutrientDefinitions
+                                          .where(
+                                            (item) =>
+                                                !primaryIngredientNutrientCodes
+                                                    .contains(item.code),
+                                          )
+                                          .toList();
+                                  final columns = constraints.maxWidth < 500
+                                      ? 1
+                                      : 2;
+                                  const spacing = 12.0;
+                                  final width =
+                                      (constraints.maxWidth -
+                                          spacing * (columns - 1)) /
+                                      columns;
+                                  return Wrap(
+                                    spacing: spacing,
+                                    runSpacing: spacing,
+                                    children: [
+                                      for (final definition in definitions)
+                                        SizedBox(
+                                          width: width,
+                                          child: TextFormField(
+                                            key: ValueKey(
+                                              'nutrient-input-${definition.code}',
+                                            ),
+                                            controller:
+                                                _additionalNutrientControllers[definition
+                                                    .code],
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              color: Colors.black87,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                            keyboardType:
+                                                const TextInputType.numberWithOptions(
+                                                  decimal: true,
+                                                ),
+                                            decoration: _buildInputDecoration(
+                                              '${definition.nameTh} (${definition.unit})',
+                                              Icons.science_outlined,
+                                            ),
+                                            validator: _optionalNumberValidator,
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -714,8 +920,9 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
                       child: const Text(
                         'ยกเลิก',
                         style: TextStyle(
-                          color: AppTheme.textMediumGray,
+                          color: Colors.black87,
                           fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -763,8 +970,24 @@ class _IngredientDialogState extends ConsumerState<IngredientDialog> {
   InputDecoration _buildInputDecoration(String labelText, IconData icon) {
     return InputDecoration(
       labelText: labelText,
-      labelStyle: const TextStyle(color: AppTheme.textMediumGray, fontSize: 12),
-      prefixIcon: Icon(icon, color: AppTheme.textLightGray, size: 18),
+      labelStyle: const TextStyle(
+        color: Color(0xFF6B7280),
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
+      hintStyle: const TextStyle(
+        color: Color(0xFF9CA3AF),
+        fontSize: 12,
+        fontWeight: FontWeight.w400,
+      ),
+      floatingLabelStyle: const TextStyle(
+        color: Colors.black87,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+      prefixIcon: Icon(icon, color: Colors.black54, size: 18),
+      filled: true,
+      fillColor: Colors.white,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: const BorderSide(color: Color(0xFFE5E7EB)),

@@ -68,7 +68,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
           context.go('/home');
         }
       } else {
-        context.go('/login');
+        context.go('/home');
       }
     }
   }

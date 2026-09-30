@@ -240,6 +240,6 @@ class CartTest extends TestCase
             ->assertJsonPath('data.vat', 0)
             ->assertJsonPath('data.grand_total', 170)
             ->assertJsonPath('data.items.0.image', 'menus/pad-thai.jpg')
-            ->assertJsonPath('data.items.0.image_url', 'http://localhost/storage/menus/pad-thai.jpg');
+            ->assertJsonPath('data.items.0.image_url', 'http://localhost/api/media/menus/pad-thai.jpg');
     }
 }

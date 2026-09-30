@@ -10,6 +10,8 @@ class RecipeTemplateCatalogService
 {
     public const CACHE_KEY = 'approved_recipe_template_profiles_v1';
 
+    public const CATALOG_MENU_PREFIX = 'catalog_menu_';
+
     public function approvedProfiles(): array
     {
         $defaults = array_merge(
@@ -49,6 +51,7 @@ class RecipeTemplateCatalogService
                     'name_pattern' => $template->name_pattern,
                     'semantic_tags' => $template->semantic_tags ?: ($fallback['semantic_tags'] ?? []),
                     'prefer_minced_pork' => $template->prefer_minced_pork,
+                    'complete_recipe' => str_starts_with($template->key, self::CATALOG_MENU_PREFIX),
                     'components' => $components ?: ($fallback['components'] ?? []),
                     'template_id' => $template->id,
                     'version' => $template->version,

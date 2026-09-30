@@ -222,7 +222,9 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                       status['label']!,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isSelected ? AppTheme.primaryColor : AppTheme.textMediumGray,
+                        color: isSelected
+                            ? AppTheme.primaryColor
+                            : const Color.fromARGB(255, 0, 0, 0),
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),

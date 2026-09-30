@@ -12,7 +12,18 @@ final allVendorsProvider = FutureProvider<List<Vendor>>((ref) async {
   return await service.getAllVendors();
 });
 
-final vendorDetailProvider = FutureProvider.family<Vendor, int>((ref, id) async {
+final vendorDetailProvider = FutureProvider.family<Vendor, int>((
+  ref,
+  id,
+) async {
   final service = ref.watch(vendorServiceProvider);
   return await service.getVendor(id);
+});
+
+final vendorReviewsProvider = FutureProvider.family<VendorReviews, int>((
+  ref,
+  id,
+) async {
+  final service = ref.watch(vendorServiceProvider);
+  return service.getReviews(id);
 });

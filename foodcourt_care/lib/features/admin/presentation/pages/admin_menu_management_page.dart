@@ -11,7 +11,14 @@ import '../providers/admin_menu_provider.dart';
 import '../../domain/models/admin_menu.dart';
 
 class AdminMenuManagementPage extends ConsumerStatefulWidget {
-  const AdminMenuManagementPage({super.key});
+  final String initialStatus;
+  final int? initialMenuId;
+
+  const AdminMenuManagementPage({
+    super.key,
+    this.initialStatus = 'all',
+    this.initialMenuId,
+  });
 
   @override
   ConsumerState<AdminMenuManagementPage> createState() =>
@@ -21,13 +28,23 @@ class AdminMenuManagementPage extends ConsumerStatefulWidget {
 class _AdminMenuManagementPageState
     extends ConsumerState<AdminMenuManagementPage> {
   final _searchController = TextEditingController();
+  bool _didOpenInitialMenu = false;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(
-      () => ref.read(categoriesProvider.notifier).fetchCategories(),
-    );
+    Future.microtask(() {
+      ref.read(categoriesProvider.notifier).fetchCategories();
+      final filterNotifier = ref.read(adminMenuFilterProvider.notifier);
+      filterNotifier.reset();
+      if (const {
+        'approved',
+        'pending',
+        'rejected',
+      }.contains(widget.initialStatus)) {
+        filterNotifier.setFilters(status: widget.initialStatus);
+      }
+    });
   }
 
   @override
@@ -158,8 +175,11 @@ class _AdminMenuManagementPageState
                         Expanded(
                           child: vendorsAsync.when(
                             data: (vendors) => DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                'vendor_filter_${filters.vendorId ?? 'all'}',
+                              ),
                               isExpanded: true,
-                              initialValue: filters.vendorId,
+                              initialValue: filters.vendorId ?? 'all',
                               decoration: InputDecoration(
                                 labelText: 'กรองตามร้านค้า',
                                 border: OutlineInputBorder(
@@ -172,21 +192,23 @@ class _AdminMenuManagementPageState
                               ),
                               items: [
                                 const DropdownMenuItem<String>(
-                                  value: null,
+                                  value: 'all',
                                   child: Text(
                                     'ทุกร้านค้า',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                ...vendors.map(
-                                  (v) => DropdownMenuItem<String>(
-                                    value: v.id.toString(),
-                                    child: Text(
-                                      v.name,
-                                      overflow: TextOverflow.ellipsis,
+                                ...vendors
+                                    .where((v) => v.id.toString() != 'all')
+                                    .map(
+                                      (v) => DropdownMenuItem<String>(
+                                        value: v.id.toString(),
+                                        child: Text(
+                                          v.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
                               ],
                               onChanged: (val) {
                                 ref
@@ -206,8 +228,11 @@ class _AdminMenuManagementPageState
                         // Filter Category
                         Expanded(
                           child: DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'category_filter_${filters.categoryId ?? 'all'}',
+                            ),
                             isExpanded: true,
-                            initialValue: filters.categoryId,
+                            initialValue: filters.categoryId ?? 'all',
                             decoration: InputDecoration(
                               labelText: 'กรองตามหมวดหมู่',
                               border: OutlineInputBorder(
@@ -220,21 +245,23 @@ class _AdminMenuManagementPageState
                             ),
                             items: [
                               const DropdownMenuItem<String>(
-                                value: null,
+                                value: 'all',
                                 child: Text(
                                   'ทุกหมวดหมู่',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              ...categories.map(
-                                (c) => DropdownMenuItem<String>(
-                                  value: c.id,
-                                  child: Text(
-                                    c.name,
-                                    overflow: TextOverflow.ellipsis,
+                              ...categories
+                                  .where((c) => c.id != 'all')
+                                  .map(
+                                    (c) => DropdownMenuItem<String>(
+                                      value: c.id,
+                                      child: Text(
+                                        c.name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
                             ],
                             onChanged: (val) {
                               ref
@@ -248,6 +275,7 @@ class _AdminMenuManagementPageState
                         // Filter Status
                         Expanded(
                           child: DropdownButtonFormField<String>(
+                            key: ValueKey('status_filter_${filters.status}'),
                             isExpanded: true,
                             initialValue: filters.status,
                             decoration: InputDecoration(
@@ -309,182 +337,220 @@ class _AdminMenuManagementPageState
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: menusState.when(
-                  data: (menus) => menus.isEmpty
-                      ? const Center(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(vertical: 40),
-                            child: Text(
-                              'ไม่พบรายการอาหารที่ตรงกับตัวกรอง',
-                              style: TextStyle(color: AppTheme.textMediumGray),
-                            ),
-                          ),
-                        )
-                      : LayoutBuilder(
-                          builder: (context, constraints) {
-                            return SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minWidth: constraints.maxWidth,
+                  data: (menus) {
+                    _openInitialMenuIfNeeded(menus);
+                    return menus.isEmpty
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 40),
+                              child: Text(
+                                'ไม่พบรายการอาหารที่ตรงกับตัวกรอง',
+                                style: TextStyle(
+                                  color: AppTheme.textMediumGray,
                                 ),
-                                child: DataTable(
-                                  columnSpacing: 24,
-                                  columns: const [
-                                    DataColumn(
-                                      label: Text(
-                                        'รูปภาพ',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    DataColumn(
-                                      label: Text(
-                                        'ชื่อเมนู',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    DataColumn(
-                                      label: Text(
-                                        'ร้านค้า',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    DataColumn(
-                                      label: Text(
-                                        'หมวดหมู่',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    DataColumn(
-                                      label: Text(
-                                        'ราคา',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-
-                                    DataColumn(
-                                      label: Text(
-                                        'การอนุมัติ',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    DataColumn(
-                                      label: Text(
-                                        'วันที่สร้าง',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    DataColumn(
-                                      label: Text(
-                                        'การจัดการ',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  rows: menus.map((menu) {
-                                    final dateFormatted =
-                                        menu.createdAt.isNotEmpty
-                                        ? DateFormat('dd/MM/yyyy HH:mm').format(
-                                            DateTime.tryParse(menu.createdAt) ??
-                                                DateTime.now(),
-                                          )
-                                        : '-';
-                                    return DataRow(
-                                      cells: [
-                                        DataCell(_menuImage(menu)),
-                                        DataCell(
-                                          Text(
-                                            menu.name,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
+                              ),
+                            ),
+                          )
+                        : LayoutBuilder(
+                            builder: (context, constraints) {
+                              return SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minWidth: constraints.maxWidth,
+                                  ),
+                                  child: DataTable(
+                                    columnSpacing: 24,
+                                    columns: const [
+                                      DataColumn(
+                                        label: Text(
+                                          'รูปภาพ',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
                                           ),
                                         ),
-                                        DataCell(Text(menu.vendorName)),
-                                        DataCell(Text(menu.categoryName)),
-                                        DataCell(
-                                          Text(
-                                            '${menu.price.toStringAsFixed(0)} บาท',
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'ชื่อเมนู',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
                                           ),
                                         ),
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'ร้านค้า',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'หมวดหมู่',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'ราคา',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
 
-                                        DataCell(_buildStatusChip(menu)),
-                                        DataCell(Text(dateFormatted)),
-                                        DataCell(
-                                          Material(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
+                                      DataColumn(
+                                        label: Text(
+                                          'การอนุมัติ',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'วันที่สร้าง',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'การจัดการ',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    rows: menus.map((menu) {
+                                      final dateFormatted =
+                                          menu.createdAt.isNotEmpty
+                                          ? DateFormat(
+                                              'dd/MM/yyyy HH:mm',
+                                            ).format(
+                                              DateTime.tryParse(
+                                                    menu.createdAt,
+                                                  ) ??
+                                                  DateTime.now(),
+                                            )
+                                          : '-';
+                                      return DataRow(
+                                        cells: [
+                                          DataCell(_menuImage(menu)),
+                                          DataCell(
+                                            Text(
+                                              menu.name,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.black,
+                                              ),
                                             ),
-                                            child: InkWell(
-                                              onTap: () =>
-                                                  _showNutrition(menu),
+                                          ),
+                                          DataCell(
+                                            Text(
+                                              menu.vendorName,
+                                              style: const TextStyle(
+                                                color: Colors.black,
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(
+                                            Text(
+                                              menu.categoryName,
+                                              style: const TextStyle(
+                                                color: Colors.black,
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(
+                                            Text(
+                                              '${menu.price.toStringAsFixed(0)} บาท',
+                                              style: const TextStyle(
+                                                color: Colors.black,
+                                              ),
+                                            ),
+                                          ),
+
+                                          DataCell(_buildStatusChip(menu)),
+                                          DataCell(
+                                            Text(
+                                              dateFormatted,
+                                              style: const TextStyle(
+                                                color: Colors.black,
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(
+                                            Material(
+                                              color: Colors.white,
                                               borderRadius:
                                                   BorderRadius.circular(10),
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 12,
-                                                      vertical: 8,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  border: Border.all(
-                                                    color: AppTheme.primaryColor
-                                                        .withValues(alpha: 0.3),
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                                child: const Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Icon(
-                                                      Icons
-                                                          .analytics_outlined,
-                                                      size: 18,
+                                              child: InkWell(
+                                                onTap: () =>
+                                                    _showNutrition(menu),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 12,
+                                                        vertical: 8,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    border: Border.all(
                                                       color: AppTheme
-                                                          .primaryColor,
+                                                          .primaryColor
+                                                          .withValues(
+                                                            alpha: 0.3,
+                                                          ),
                                                     ),
-                                                    SizedBox(width: 6),
-                                                    Text(
-                                                      'ดูโภชนาการ',
-                                                      style: TextStyle(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          10,
+                                                        ),
+                                                  ),
+                                                  child: const Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .analytics_outlined,
+                                                        size: 18,
                                                         color: AppTheme
                                                             .primaryColor,
-                                                        fontWeight:
-                                                            FontWeight.w600,
                                                       ),
-                                                    ),
-                                                  ],
+                                                      SizedBox(width: 6),
+                                                      Text(
+                                                        'ดูโภชนาการ',
+                                                        style: TextStyle(
+                                                          color: AppTheme
+                                                              .primaryColor,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    );
-                                  }).toList(),
+                                        ],
+                                      );
+                                    }).toList(),
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
+                              );
+                            },
+                          );
+                  },
                   loading: () => const Center(
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 40),
@@ -507,6 +573,26 @@ class _AdminMenuManagementPageState
         ),
       ),
     );
+  }
+
+  void _openInitialMenuIfNeeded(List<AdminMenu> menus) {
+    final targetId = widget.initialMenuId;
+    if (_didOpenInitialMenu || targetId == null) return;
+
+    AdminMenu? target;
+    for (final menu in menus) {
+      if (int.tryParse(menu.id) == targetId) {
+        target = menu;
+        break;
+      }
+    }
+    if (target == null) return;
+
+    _didOpenInitialMenu = true;
+    final selectedMenu = target;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showNutrition(selectedMenu);
+    });
   }
 
   Widget _menuImage(AdminMenu menu) {
@@ -589,7 +675,7 @@ class _AdminMenuManagementPageState
     ];
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 12,
@@ -640,7 +726,7 @@ class _AdminMenuManagementPageState
             ),
             IconButton(
               tooltip: 'ปิด',
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(dialogContext),
               icon: const Icon(Icons.close_rounded, color: Color(0xFF6B7280)),
             ),
           ],
@@ -797,23 +883,87 @@ class _AdminMenuManagementPageState
           ),
         ),
         actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          if (menu.approvalStatus == 'pending') ...[
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _updateMenuStatusFromDialog(menu, 'rejected');
+              },
+              icon: const Icon(Icons.close_rounded),
+              label: const Text('ไม่อนุมัติ'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.redAccent,
+                side: const BorderSide(color: Colors.redAccent),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
               ),
             ),
-            child: const Text(
-              'ปิดหน้าต่าง',
-              style: TextStyle(fontWeight: FontWeight.w600),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _updateMenuStatusFromDialog(menu, 'approved');
+              },
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('อนุมัติเมนู'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+              ),
             ),
-          ),
+          ] else
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'ปิดหน้าต่าง',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _updateMenuStatusFromDialog(
+    AdminMenu menu,
+    String status,
+  ) async {
+    try {
+      await ref
+          .read(adminMenuProvider.notifier)
+          .updateStatus(int.parse(menu.id), status);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            status == 'approved'
+                ? 'อนุมัติเมนูเรียบร้อยแล้ว'
+                : 'ไม่อนุมัติเมนูเรียบร้อยแล้ว',
+          ),
+          backgroundColor: status == 'approved' ? Colors.green : Colors.orange,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('บันทึกการอนุมัติไม่สำเร็จ: $error')),
+      );
+    }
   }
 }

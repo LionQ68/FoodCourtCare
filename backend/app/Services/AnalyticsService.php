@@ -286,23 +286,30 @@ class AnalyticsService
      */
     public function getReviewAnalytics(): array
     {
-        return Cache::remember('bi_review_analytics', 300, function () {
-            $reviews = Review::all();
+        return Cache::remember('bi_review_analytics_v2', 300, function () {
+            $reviews = Review::query()->published()->get();
 
-            $avgRating = $reviews->avg('rating') ?? 4.5;
+            $avgRating = $reviews->avg('rating') ?? 0;
             $positive = $reviews->where('rating', '>=', 4)->count();
             $negative = $reviews->where('rating', '<=', 2)->count();
-            $total = $reviews->count() ?: 1;
+            $total = $reviews->count();
+            $replied = $reviews->whereNotNull('vendor_reply')->count();
 
             return [
                 'average_rating' => round((float) $avgRating, 1),
-                'positive_review_percent' => round(($positive / $total) * 100, 1),
-                'negative_review_percent' => round(($negative / $total) * 100, 1),
-                'most_mentioned_keywords' => [
-                    ['keyword' => 'อร่อย', 'count' => 45],
-                    ['keyword' => 'สะอาด', 'count' => 32],
-                    ['keyword' => 'ช้า', 'count' => 8],
+                'total_reviews' => $total,
+                'positive_review_percent' => $total > 0 ? round(($positive / $total) * 100, 1) : 0,
+                'negative_review_percent' => $total > 0 ? round(($negative / $total) * 100, 1) : 0,
+                'vendor_response_percent' => $total > 0 ? round(($replied / $total) * 100, 1) : 0,
+                'rating_distribution' => [
+                    '5' => $reviews->where('rating', 5)->count(),
+                    '4' => $reviews->where('rating', 4)->count(),
+                    '3' => $reviews->where('rating', 3)->count(),
+                    '2' => $reviews->where('rating', 2)->count(),
+                    '1' => $reviews->where('rating', 1)->count(),
                 ],
+                'hidden_reviews' => Review::query()->where('moderation_status', 'hidden')->count(),
+                'deleted_reviews' => Review::onlyTrashed()->count(),
             ];
         });
     }

@@ -71,6 +71,8 @@ class HealthRepositoryImpl implements HealthRepository {
     String? gender,
     String? activityLevel,
     List<int>? diseases,
+    List<Map<String, dynamic>>? diseaseProfiles,
+    String? sexForNutrition,
     List<int>? allergens,
   }) async {
     try {
@@ -82,7 +84,15 @@ class HealthRepositoryImpl implements HealthRepository {
         'diseases': diseases,
         'allergens': allergens,
       };
+      data.addAll(
+        diseaseProfiles == null
+            ? const {}
+            : {'disease_profiles': diseaseProfiles},
+      );
       if (gender != null) data['gender'] = gender;
+      if (sexForNutrition != null) {
+        data['sex_for_nutrition'] = sexForNutrition;
+      }
       if (activityLevel != null) data['activity_level'] = activityLevel;
 
       await _apiClient.dio.post('/health-profile', data: data);

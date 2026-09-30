@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../theme/app_theme.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
 import '../providers/menu_provider.dart';
 import '../../../profile/presentation/providers/favorite_provider.dart';
@@ -15,6 +16,7 @@ import '../widgets/quantity_selector.dart';
 import '../widgets/menu_nutrition_impact_card.dart';
 import '../widgets/related_menu_list.dart';
 import '../widgets/add_to_cart_button.dart';
+import '../widgets/menu_ingredient_nutrition_dialog.dart';
 import '../../../home/presentation/widgets/home_skeleton.dart';
 import '../../../home/presentation/widgets/error_card.dart';
 
@@ -81,6 +83,23 @@ class _MenuDetailPageState extends ConsumerState<MenuDetailPage> {
 
   Future<void> _addToCart(VendorMenu menu, List<MenuOptionGroup> groups) async {
     if (_isAddingToCart) return;
+
+    final user = ref.read(authProvider);
+    if (user == null) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('กรุณาเข้าสู่ระบบก่อนเพิ่มสินค้าลงในตะกร้า'),
+          action: SnackBarAction(
+            label: 'เข้าสู่ระบบ',
+            textColor: Colors.white,
+            onPressed: () => context.push('/login'),
+          ),
+          backgroundColor: AppTheme.primaryColor,
+        ),
+      );
+      return;
+    }
 
     // 1. Validate constraints
     for (final group in groups) {
@@ -494,6 +513,28 @@ class _MenuDetailPageState extends ConsumerState<MenuDetailPage> {
                               ),
                               const SizedBox(height: 8),
 
+                              // Health and allergy screening result
+                              nutritionImpactAsync.when(
+                                data: (impact) => MenuHealthStatusBanner(
+                                  assessment: impact.healthAssessment,
+                                  profileComplete: impact.profileComplete,
+                                  onTap: impact.healthAssessment.hasNotice
+                                      ? () => showDialog<void>(
+                                          context: context,
+                                          builder: (_) =>
+                                              MenuHealthWarningDialog(
+                                                assessment:
+                                                    impact.healthAssessment,
+                                              ),
+                                        )
+                                      : null,
+                                ),
+                                loading: () => const _HealthScreeningLoading(),
+                                error: (_, _) =>
+                                    const _HealthScreeningUnavailable(),
+                              ),
+                              const SizedBox(height: 10),
+
                               // Calories & Cooking minutes row
                               Row(
                                 children: [
@@ -538,6 +579,52 @@ class _MenuDetailPageState extends ConsumerState<MenuDetailPage> {
                                   color: AppTheme.textMediumGray,
                                   fontSize: 14,
                                   height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  key: const ValueKey(
+                                    'show-menu-ingredient-nutrition',
+                                  ),
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    barrierColor: Colors.black.withValues(
+                                      alpha: 0.55,
+                                    ),
+                                    builder: (dialogContext) =>
+                                        MenuIngredientNutritionDialog(
+                                          menuId: widget.id,
+                                          menuName: menu.name,
+                                        ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.restaurant_menu_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'ดูส่วนประกอบสำคัญและโภชนาการ',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.primaryColor,
+                                    side: BorderSide(
+                                      color: AppTheme.primaryColor.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 13,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -813,6 +900,54 @@ class _MenuDetailPageState extends ConsumerState<MenuDetailPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HealthScreeningLoading extends StatelessWidget {
+  const _HealthScreeningLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      key: ValueKey('menu-health-status-loading'),
+      children: [
+        SizedBox(
+          width: 14,
+          height: 14,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        SizedBox(width: 8),
+        Text(
+          'กำลังตรวจสอบกับโปรไฟล์สุขภาพของคุณ...',
+          style: TextStyle(fontSize: 11.5, color: AppTheme.textMediumGray),
+        ),
+      ],
+    );
+  }
+}
+
+class _HealthScreeningUnavailable extends StatelessWidget {
+  const _HealthScreeningUnavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      key: ValueKey('menu-health-status-unavailable'),
+      children: [
+        Icon(
+          Icons.info_outline_rounded,
+          size: 16,
+          color: AppTheme.textMediumGray,
+        ),
+        SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'ยังไม่สามารถตรวจสอบความเหมาะสมกับข้อมูลสุขภาพได้',
+            style: TextStyle(fontSize: 11.5, color: AppTheme.textMediumGray),
+          ),
+        ),
+      ],
     );
   }
 }

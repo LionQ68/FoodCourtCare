@@ -133,6 +133,10 @@ class OrderService extends BaseService
                 ]);
             }
 
+            if ($from !== $status) {
+                app(OrderFulfillmentService::class)->dispatchNotifications($order, $status);
+            }
+
             return $order->refresh()->load(['items.menu', 'vendor', 'queue.logs', 'payment', 'statusLogs']);
         });
     }
@@ -196,13 +200,24 @@ class OrderService extends BaseService
 
     private function nutritionSnapshotForMenu(Menu $menu): array
     {
-        return [
+        $snapshot = [
             'calories' => (float) ($menu->nutrition?->calories ?? 0),
             'protein' => (float) ($menu->nutrition?->protein ?? 0),
             'carbs' => (float) ($menu->nutrition?->carbs ?? 0),
             'fat' => (float) ($menu->nutrition?->fat ?? 0),
             'sugar' => (float) ($menu->nutrition?->sugar ?? 0),
             'sodium' => (float) ($menu->nutrition?->sodium ?? 0),
+        ];
+
+        $calculation = app(NutritionService::class)->calculateMenuNutrition(
+            (int) $menu->food_id,
+            (int) $menu->vendor_id
+        );
+
+        return $calculation === null ? $snapshot : [
+            ...$snapshot,
+            'nutrient_values' => $calculation['nutrient_values'] ?? [],
+            'calculation_status' => $calculation['status'] ?? null,
         ];
     }
 }

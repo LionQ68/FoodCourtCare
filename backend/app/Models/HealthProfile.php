@@ -9,7 +9,7 @@ class HealthProfile extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['user_id', 'age', 'weight', 'height', 'bmi', 'gender', 'activity_level', 'notes'];
+    protected $fillable = ['user_id', 'age', 'weight', 'height', 'bmi', 'gender', 'sex_for_nutrition', 'activity_level', 'notes'];
 
     protected function casts(): array
     {

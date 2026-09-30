@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Ingredient;
+use App\Models\NutrientDefinition;
 use App\Repositories\Contracts\IngredientRepositoryInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +12,10 @@ use Throwable;
 
 class IngredientService
 {
-    public function __construct(private IngredientRepositoryInterface $ingredientRepository) {}
+    public function __construct(
+        private IngredientRepositoryInterface $ingredientRepository,
+        private MenuNutritionSnapshotRefreshService $menuNutritionSnapshotRefresh,
+    ) {}
 
     public function getPaginatedForVendor(int $vendorId, array $filters)
     {
@@ -25,17 +29,19 @@ class IngredientService
 
     public function getAll()
     {
-        return Ingredient::with(['category', 'aliases'])->get();
+        return Ingredient::with($this->relations())->get();
     }
 
     public function getActive()
     {
-        return Ingredient::with(['category', 'aliases'])->where('is_active', true)->get();
+        return Ingredient::with($this->relations())
+            ->where('is_active', true)
+            ->get();
     }
 
     public function find(int $id)
     {
-        return Ingredient::with(['category', 'aliases'])->findOrFail($id);
+        return Ingredient::with($this->relations())->findOrFail($id);
     }
 
     public function findVisibleToVendor(int $vendorId, int $id): Ingredient
@@ -71,7 +77,7 @@ class IngredientService
     {
         $query = trim($query);
         $q = Ingredient::query()
-            ->with(['category', 'aliases'])
+            ->with($this->relations())
             ->where('is_active', true)
             ->where(function ($sub) use ($vendorId) {
                 $sub->whereNull('vendor_id');
@@ -117,16 +123,20 @@ class IngredientService
 
         $aliases = $data['aliases'] ?? [];
         unset($data['aliases']);
+        $nutrientValues = $data['nutrient_values'] ?? null;
+        unset($data['nutrient_values']);
 
         try {
-            return DB::transaction(function () use ($data, $aliases) {
+            return DB::transaction(function () use ($data, $aliases, $nutrientValues) {
                 $ingredient = $this->ingredientRepository->create($data);
 
                 foreach ($aliases as $alias) {
                     $ingredient->aliases()->create(['alias' => trim($alias)]);
                 }
 
-                return $ingredient->load(['category', 'aliases']);
+                $this->syncNutrientValues($ingredient, $nutrientValues, $data, true);
+
+                return $ingredient->load($this->relations());
             });
         } catch (Throwable $error) {
             if ($storedImage) {
@@ -172,9 +182,20 @@ class IngredientService
 
         $aliases = $data['aliases'] ?? null;
         unset($data['aliases']);
+        $nutrientValues = $data['nutrient_values'] ?? null;
+        $hasNutrientPayload = array_key_exists('nutrient_values', $data);
+        $hasLegacyNutrientPayload = collect([
+            'calories_100g',
+            'protein_100g',
+            'carbs_100g',
+            'fat_100g',
+            'sugar_100g',
+            'sodium_100g',
+        ])->contains(fn (string $column) => array_key_exists($column, $data));
+        unset($data['nutrient_values']);
 
         try {
-            $updated = DB::transaction(function () use ($ingredient, $data, $aliases) {
+            $updated = DB::transaction(function () use ($ingredient, $data, $aliases, $nutrientValues, $hasNutrientPayload, $hasLegacyNutrientPayload) {
                 $ingredient->update($data);
 
                 if (is_array($aliases)) {
@@ -184,7 +205,12 @@ class IngredientService
                     }
                 }
 
-                return $ingredient->load(['category', 'aliases']);
+                if ($hasNutrientPayload || $hasLegacyNutrientPayload) {
+                    $this->syncNutrientValues($ingredient, $nutrientValues, $data, false);
+                    $this->menuNutritionSnapshotRefresh->refreshForIngredient($ingredient->id);
+                }
+
+                return $ingredient->load($this->relations());
             });
         } catch (Throwable $error) {
             if ($newImage) {
@@ -236,5 +262,57 @@ class IngredientService
         }
 
         return $this->ingredientRepository->delete($ingredient->id);
+    }
+
+    private function relations(): array
+    {
+        return ['category', 'aliases', 'primarySourceReference.source', 'nutrientValues.definition'];
+    }
+
+    private function syncNutrientValues(
+        Ingredient $ingredient,
+        ?array $payload,
+        array $legacyData,
+        bool $fillAllDefinitions,
+    ): void {
+        $legacyColumns = [
+            'energy' => 'calories_100g',
+            'protein' => 'protein_100g',
+            'carbohydrate' => 'carbs_100g',
+            'fat' => 'fat_100g',
+            'sugar' => 'sugar_100g',
+            'sodium' => 'sodium_100g',
+        ];
+        $valuesByCode = collect($payload ?? [])->keyBy('code');
+        $definitions = NutrientDefinition::query()->where('is_active', true)->get();
+
+        foreach ($definitions as $definition) {
+            $submitted = $valuesByCode->get($definition->code);
+            $legacyColumn = $legacyColumns[$definition->code] ?? null;
+            $hasLegacyValue = $legacyColumn !== null && array_key_exists($legacyColumn, $legacyData);
+            if ($submitted === null && ! $fillAllDefinitions && ! $hasLegacyValue) {
+                continue;
+            }
+
+            $fallbackValue = $legacyColumn !== null && array_key_exists($legacyColumn, $legacyData)
+                ? $legacyData[$legacyColumn]
+                : null;
+            $value = $submitted['value'] ?? $fallbackValue;
+            $status = $submitted['status'] ?? (is_numeric($value) ? 'available' : 'not_analysed');
+            if (in_array($status, ['not_analysed', 'trace'], true)
+                && ! is_numeric($submitted['value'] ?? null)) {
+                $value = null;
+            }
+
+            $ingredient->nutrientValues()->updateOrCreate(
+                ['nutrient_definition_id' => $definition->id],
+                [
+                    'source_reference_id' => null,
+                    'value' => is_numeric($value) ? $value : null,
+                    'status' => $status,
+                    'source_nutrient_code' => null,
+                ]
+            );
+        }
     }
 }

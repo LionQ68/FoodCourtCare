@@ -1,7 +1,8 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../../theme/app_theme.dart';
 
-class IngredientFilterChip extends StatelessWidget {
+class IngredientFilterChip extends StatefulWidget {
   final List<Map<String, dynamic>> categories;
   final int? selectedCategoryId;
   final ValueChanged<int?> onSelected;
@@ -12,6 +13,19 @@ class IngredientFilterChip extends StatelessWidget {
     required this.selectedCategoryId,
     required this.onSelected,
   });
+
+  @override
+  State<IngredientFilterChip> createState() => _IngredientFilterChipState();
+}
+
+class _IngredientFilterChipState extends State<IngredientFilterChip> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   String _translateCategory(String name) {
     switch (name.toLowerCase()) {
@@ -62,68 +76,121 @@ class IngredientFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8.0),
-            child: ChoiceChip(
-              label: const Text('ทั้งหมด'),
-              selected: selectedCategoryId == null,
-              onSelected: (selected) {
-                if (selected) onSelected(null);
-              },
-              selectedColor: AppTheme.primaryColor.withValues(alpha: 0.15),
-              checkmarkColor: AppTheme.primaryColor,
-              labelStyle: TextStyle(
-                color: selectedCategoryId == null ? AppTheme.primaryColor : AppTheme.textMediumGray,
-                fontWeight: selectedCategoryId == null ? FontWeight.bold : FontWeight.normal,
-                fontSize: 12,
-              ),
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(
-                  color: selectedCategoryId == null ? AppTheme.primaryColor : const Color(0xFFE5E7EB),
-                ),
-              ),
-            ),
-          ),
-          ...categories.map((cat) {
-            final id = cat['id'] as int;
-            final name = cat['name'] as String;
-            final translated = _translateCategory(name);
-            final isSelected = selectedCategoryId == id;
-
-            return Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: ChoiceChip(
-                label: Text(translated),
-                selected: isSelected,
-                onSelected: (selected) {
-                  onSelected(selected ? id : null);
-                },
-                selectedColor: AppTheme.primaryColor.withValues(alpha: 0.15),
-                checkmarkColor: AppTheme.primaryColor,
-                labelStyle: TextStyle(
-                  color: isSelected ? AppTheme.primaryColor : AppTheme.textMediumGray,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  fontSize: 12,
-                ),
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(
-                    color: isSelected ? AppTheme.primaryColor : const Color(0xFFE5E7EB),
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+        },
+      ),
+      child: Scrollbar(
+        controller: _scrollController,
+        thumbVisibility: true,
+        thickness: 6,
+        radius: const Radius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 6.0),
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8.0),
+                  child: ChoiceChip(
+                    label: Text(
+                      'ทั้งหมด',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: widget.selectedCategoryId == null
+                            ? AppTheme.primaryColor
+                            : const Color.fromARGB(255, 0, 0, 0),
+                        fontWeight: widget.selectedCategoryId == null
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                    selected: widget.selectedCategoryId == null,
+                    onSelected: (selected) {
+                      if (selected) widget.onSelected(null);
+                    },
+                    selectedColor: AppTheme.primaryColor.withValues(alpha: 0.15),
+                    checkmarkColor: AppTheme.primaryColor,
+                    labelStyle: TextStyle(
+                      color: widget.selectedCategoryId == null
+                          ? AppTheme.primaryColor
+                          : const Color.fromARGB(255, 0, 0, 0),
+                      fontWeight: widget.selectedCategoryId == null
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                      fontSize: 12,
+                    ),
+                    backgroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(
+                        color: widget.selectedCategoryId == null
+                            ? AppTheme.primaryColor
+                            : const Color(0xFFE5E7EB),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
-        ],
+                ...widget.categories.map((cat) {
+                  final id = cat['id'] as int;
+                  final name = cat['name'] as String;
+                  final translated = _translateCategory(name);
+                  final isSelected = widget.selectedCategoryId == id;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8.0),
+                    child: ChoiceChip(
+                      label: Text(
+                        translated,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isSelected
+                              ? AppTheme.primaryColor
+                              : const Color.fromARGB(255, 0, 0, 0),
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      selected: isSelected,
+                      onSelected: (selected) {
+                        widget.onSelected(selected ? id : null);
+                      },
+                      selectedColor: AppTheme.primaryColor.withValues(alpha: 0.15),
+                      checkmarkColor: AppTheme.primaryColor,
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? AppTheme.primaryColor
+                            : const Color.fromARGB(255, 0, 0, 0),
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                        fontSize: 12,
+                      ),
+                      backgroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(
+                          color: isSelected
+                              ? AppTheme.primaryColor
+                              : const Color(0xFFE5E7EB),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

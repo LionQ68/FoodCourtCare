@@ -72,6 +72,32 @@ class OrderQueue {
   }
 }
 
+class OrderReview {
+  final int id;
+  final int rating;
+  final String? comment;
+  final bool isEdited;
+  final String? editedAt;
+
+  const OrderReview({
+    required this.id,
+    required this.rating,
+    this.comment,
+    this.isEdited = false,
+    this.editedAt,
+  });
+
+  factory OrderReview.fromJson(Map<String, dynamic> json) {
+    return OrderReview(
+      id: int.tryParse(json['id']?.toString() ?? '') ?? 0,
+      rating: int.tryParse(json['rating']?.toString() ?? '') ?? 0,
+      comment: json['comment']?.toString(),
+      isEdited: json['is_edited'] == true,
+      editedAt: json['edited_at']?.toString(),
+    );
+  }
+}
+
 class OrderModel {
   final int id;
   final String orderNumber;
@@ -84,6 +110,7 @@ class OrderModel {
   final List<OrderItem> items;
   final OrderQueue? queue;
   final Map<String, dynamic>? receiptSnapshot;
+  final OrderReview? review;
 
   const OrderModel({
     required this.id,
@@ -97,6 +124,7 @@ class OrderModel {
     required this.items,
     this.queue,
     this.receiptSnapshot,
+    this.review,
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
@@ -130,6 +158,11 @@ class OrderModel {
           ? OrderQueue.fromJson(json['queue'] as Map<String, dynamic>)
           : null,
       receiptSnapshot: receiptSnapshot,
+      review: json['review'] is Map
+          ? OrderReview.fromJson(
+              Map<String, dynamic>.from(json['review'] as Map),
+            )
+          : null,
     );
   }
 }

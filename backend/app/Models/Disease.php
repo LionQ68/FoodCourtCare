@@ -13,6 +13,15 @@ class Disease extends Model
 
     public function users()
     {
-        return $this->belongsToMany(User::class, 'user_diseases')->withPivot('severity')->withTimestamps();
+        return $this->belongsToMany(User::class, 'user_diseases')->withPivot([
+            'severity',
+            'stage_system',
+            'stage_code',
+            'secondary_stage_code',
+            'dialysis_status',
+            'clinician_confirmed',
+            'clinical_metadata',
+            'verified_at',
+        ])->withTimestamps();
     }
 }

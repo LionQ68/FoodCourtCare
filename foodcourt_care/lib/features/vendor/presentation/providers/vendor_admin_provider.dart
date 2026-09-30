@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../domain/repositories/vendor_admin_repository.dart';
+import '../../domain/models/vendor.dart';
 import '../../infrastructure/repositories/vendor_admin_repository_impl.dart';
 import 'vendor_profile_provider.dart';
 
@@ -15,7 +16,9 @@ class VendorAdminState {
   final AsyncValue<List<Map<String, dynamic>>> liveOrders;
   final AsyncValue<List<Map<String, dynamic>>> kitchenTickets;
   final AsyncValue<List<Map<String, dynamic>>> menus;
+  final AsyncValue<List<Map<String, dynamic>>> deletedMenus;
   final AsyncValue<List<Map<String, dynamic>>> optionGroups;
+  final AsyncValue<VendorReviews> reviews;
   final bool isLoading;
   final String? errorMessage;
 
@@ -24,7 +27,9 @@ class VendorAdminState {
     this.liveOrders = const AsyncValue.loading(),
     this.kitchenTickets = const AsyncValue.loading(),
     this.menus = const AsyncValue.loading(),
+    this.deletedMenus = const AsyncValue.data([]),
     this.optionGroups = const AsyncValue.loading(),
+    this.reviews = const AsyncValue.loading(),
     this.isLoading = false,
     this.errorMessage,
   });
@@ -34,7 +39,9 @@ class VendorAdminState {
     AsyncValue<List<Map<String, dynamic>>>? liveOrders,
     AsyncValue<List<Map<String, dynamic>>>? kitchenTickets,
     AsyncValue<List<Map<String, dynamic>>>? menus,
+    AsyncValue<List<Map<String, dynamic>>>? deletedMenus,
     AsyncValue<List<Map<String, dynamic>>>? optionGroups,
+    AsyncValue<VendorReviews>? reviews,
     bool? isLoading,
     String? errorMessage,
   }) {
@@ -43,7 +50,9 @@ class VendorAdminState {
       liveOrders: liveOrders ?? this.liveOrders,
       kitchenTickets: kitchenTickets ?? this.kitchenTickets,
       menus: menus ?? this.menus,
+      deletedMenus: deletedMenus ?? this.deletedMenus,
       optionGroups: optionGroups ?? this.optionGroups,
+      reviews: reviews ?? this.reviews,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
     );
@@ -128,6 +137,45 @@ class VendorAdminNotifier extends Notifier<VendorAdminState> {
     }
   }
 
+  Future<void> fetchReviews() async {
+    final repo = ref.read(vendorAdminRepositoryProvider);
+    state = state.copyWith(reviews: const AsyncValue.loading());
+    try {
+      final reviews = await repo.getReviews();
+      state = state.copyWith(reviews: AsyncValue.data(reviews));
+    } catch (e, stack) {
+      state = state.copyWith(reviews: AsyncValue.error(e, stack));
+    }
+  }
+
+  Future<bool> saveReviewResponse(int reviewId, String response) async {
+    final repo = ref.read(vendorAdminRepositoryProvider);
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await repo.saveReviewResponse(reviewId, response);
+      await fetchReviews();
+      state = state.copyWith(isLoading: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> deleteReviewResponse(int reviewId) async {
+    final repo = ref.read(vendorAdminRepositoryProvider);
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await repo.deleteReviewResponse(reviewId);
+      await fetchReviews();
+      state = state.copyWith(isLoading: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
   Future<void> fetchMenus() async {
     final repo = ref.read(vendorAdminRepositoryProvider);
     try {
@@ -162,6 +210,31 @@ class VendorAdminNotifier extends Notifier<VendorAdminState> {
     try {
       await repo.deleteMenu(id);
       await fetchMenus();
+      state = state.copyWith(isLoading: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<void> fetchDeletedMenus() async {
+    final repo = ref.read(vendorAdminRepositoryProvider);
+    state = state.copyWith(deletedMenus: const AsyncValue.loading());
+    try {
+      final list = await repo.getDeletedMenus();
+      state = state.copyWith(deletedMenus: AsyncValue.data(list));
+    } catch (e, stack) {
+      state = state.copyWith(deletedMenus: AsyncValue.error(e, stack));
+    }
+  }
+
+  Future<bool> restoreMenu(int id) async {
+    final repo = ref.read(vendorAdminRepositoryProvider);
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await repo.restoreMenu(id);
+      await Future.wait([fetchMenus(), fetchDeletedMenus()]);
       state = state.copyWith(isLoading: false);
       return true;
     } catch (e) {

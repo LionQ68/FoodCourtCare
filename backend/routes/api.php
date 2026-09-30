@@ -1,14 +1,17 @@
 <?php
 
+use App\Http\Controllers\Api\AdminAnnouncementController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminKitchenController;
 use App\Http\Controllers\Api\AdminMenuController;
+use App\Http\Controllers\Api\AdminReviewController;
 use App\Http\Controllers\Api\AnalyticsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CheckoutController;
 use App\Http\Controllers\Api\FavoriteController;
+use App\Http\Controllers\Api\FavoriteVendorController;
 use App\Http\Controllers\Api\HealthProfileController;
 use App\Http\Controllers\Api\IngredientController;
 use App\Http\Controllers\Api\InventoryController;
@@ -20,6 +23,7 @@ use App\Http\Controllers\Api\NutritionDashboardController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\OrderFulfillmentController;
 use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\PublicMediaController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\QueueController;
 use App\Http\Controllers\Api\RecipeController;
@@ -30,7 +34,9 @@ use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\VendorController;
 use App\Http\Controllers\Api\VendorKitchenController;
 use App\Http\Controllers\Api\VendorMenuOptionController;
+use App\Http\Controllers\Api\VendorPaymentReviewController;
 use App\Http\Controllers\Api\WarehouseController;
+use App\Http\Controllers\Api\WebPushController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
@@ -46,6 +52,7 @@ Route::prefix('auth')->group(function () {
 Route::post('vendor/register', [AuthController::class, 'registerVendor']);
 Route::get('categories', [CategoryController::class, 'index']);
 Route::get('payment-qr/default', [VendorController::class, 'defaultPaymentQr']);
+Route::get('media/{path}', [PublicMediaController::class, 'show'])->where('path', '.*');
 
 Route::get('vendors/popular', [VendorController::class, 'popular']);
 Route::get('vendors/search', [VendorController::class, 'search']);
@@ -56,6 +63,7 @@ Route::get('menus/category/{category}', [MenuController::class, 'byCategory']);
 Route::get('menus/taste/{tasteTag}', [MenuController::class, 'byTaste']);
 Route::get('menus/budget', [MenuController::class, 'byBudget']);
 Route::get('menus/cook-time', [MenuController::class, 'byCookTime']);
+Route::get('menus/{menu}/ingredients-nutrition', [MenuController::class, 'ingredientNutrition']);
 Route::get('menus/{menu}/nutrition', [MenuController::class, 'nutrition']);
 Route::apiResource('menus', MenuController::class)->only(['index', 'show']);
 Route::get('vendor-menus/{id}/options', [VendorMenuOptionController::class, 'getOptions']);
@@ -96,11 +104,22 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('favorites', [FavoriteController::class, 'index']);
     Route::delete('favorites/{favorite}', [FavoriteController::class, 'destroy']);
 
-    Route::post('reviews', [ReviewController::class, 'store']);
+    Route::post('favorite-vendors', [FavoriteVendorController::class, 'store']);
+    Route::get('favorite-vendors', [FavoriteVendorController::class, 'index']);
+    Route::delete('favorite-vendors/{id}', [FavoriteVendorController::class, 'destroy']);
+
+    Route::get('orders/{order}/review', [ReviewController::class, 'byOrder']);
+    Route::post('orders/{order}/review', [ReviewController::class, 'store']);
+    Route::get('reviews', [ReviewController::class, 'userIndex']);
     Route::put('reviews/{review}', [ReviewController::class, 'update']);
     Route::delete('reviews/{review}', [ReviewController::class, 'destroy']);
 
     Route::get('notifications', [NotificationController::class, 'index']);
+    Route::get('notifications/push/config', [WebPushController::class, 'config']);
+    Route::post('notifications/push', [WebPushController::class, 'store'])->middleware('throttle:20,1');
+    Route::delete('notifications/push', [WebPushController::class, 'destroy']);
+    Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
+    Route::put('notifications/read-all', [NotificationController::class, 'readAll']);
     Route::put('notifications/{notification}/read', [NotificationController::class, 'read']);
     Route::get('recommendations', [RecommendationController::class, 'index']);
     Route::get('recommendations/home', [RecommendationController::class, 'home']);
@@ -145,12 +164,20 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::prefix('vendor')->middleware('role:vendor,admin')->group(function () {
+        Route::get('payment-reviews', [VendorPaymentReviewController::class, 'index']);
+        Route::get('payment-reviews/{id}/slip', [VendorPaymentReviewController::class, 'slip']);
+        Route::post('payment-reviews/{id}/decision', [VendorPaymentReviewController::class, 'decide']);
         Route::get('profile', [VendorController::class, 'getProfile']);
         Route::put('profile', [VendorController::class, 'updateProfile']);
+        Route::get('reviews', [ReviewController::class, 'vendorIndex']);
+        Route::put('reviews/{review}/response', [ReviewController::class, 'respond']);
+        Route::delete('reviews/{review}/response', [ReviewController::class, 'destroyResponse']);
         Route::get('menus', [MenuController::class, 'index']);
+        Route::get('menus/trash', [MenuController::class, 'trash']);
         Route::post('menus', [MenuController::class, 'store']);
         Route::put('menus/{menu}', [MenuController::class, 'update']);
         Route::delete('menus/{menu}', [MenuController::class, 'destroy']);
+        Route::patch('menus/{id}/restore', [MenuController::class, 'restore']);
         Route::get('orders', [OrderFulfillmentController::class, 'indexVendor']);
         Route::get('orders/history', [OrderFulfillmentController::class, 'indexVendorHistory']);
         Route::patch('orders/{id}/accept', [OrderFulfillmentController::class, 'acceptVendor']);
@@ -193,13 +220,24 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::prefix('admin')->middleware('role:admin')->group(function () {
+        Route::get('announcements', [AdminAnnouncementController::class, 'index']);
+        Route::post('announcements', [AdminAnnouncementController::class, 'store']);
+        Route::put('announcements/{id}', [AdminAnnouncementController::class, 'update']);
+        Route::delete('announcements/{id}', [AdminAnnouncementController::class, 'destroy']);
+        Route::patch('announcements/{id}/restore', [AdminAnnouncementController::class, 'restore']);
         Route::get('users', [AdminController::class, 'users']);
         Route::put('users/{user}', [AdminController::class, 'updateUser']);
         Route::delete('users/{user}', [AdminController::class, 'deleteUser']);
         Route::get('vendors', [AdminController::class, 'vendors']);
+        Route::get('vendors/trash', [AdminController::class, 'trashedVendors']);
         Route::put('vendors/{vendor}', [AdminController::class, 'updateVendor']);
         Route::patch('vendors/{id}/status', [AdminController::class, 'changeStatus']);
+        Route::patch('vendors/{id}/restore', [AdminController::class, 'restoreVendor']);
         Route::delete('vendors/{vendor}', [AdminController::class, 'deleteVendor']);
+        Route::get('reviews', [AdminReviewController::class, 'index']);
+        Route::patch('reviews/{review}/moderation', [AdminReviewController::class, 'moderate']);
+        Route::delete('reviews/{review}', [AdminReviewController::class, 'destroy']);
+        Route::patch('reviews/{id}/restore', [AdminReviewController::class, 'restore']);
         Route::get('dashboard', [AdminController::class, 'dashboard']);
 
         // Admin Menu Management Routes

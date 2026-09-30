@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../theme/app_theme.dart';
+import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../profile/presentation/providers/notification_provider.dart';
 import '../providers/checkout_provider.dart';
 import '../providers/payment_provider.dart';
@@ -22,6 +23,7 @@ class PaymentPage extends ConsumerWidget {
   ) async {
     // 1. Sync notifications to update home badge
     ref.read(notificationsProvider.notifier).fetchNotifications();
+    ref.invalidate(cartProvider);
 
     // 2. Show slide-in SnackBar matching design
     ScaffoldMessenger.of(context).showSnackBar(
@@ -85,13 +87,16 @@ class PaymentPage extends ConsumerWidget {
             orderNumber: orderNumber,
             amount: amount,
             isCounter: paymentState.method == 'counter',
-            isImageOcr: (intent['payments'] as List? ?? []).any((p) => p['verification_method'] == 'image_ocr'),
+            isImageOcr: (intent['payments'] as List? ?? []).any(
+              (p) => p['verification_method'] == 'image_ocr',
+            ),
             onTrackOrder: () {
               // Reset payment and checkout session states
               ref.read(paymentProvider.notifier).reset();
               ref.read(checkoutProvider.notifier).clearSession();
 
-              if (orderId != 0 && (intent['order_ids'] as List? ?? []).length <= 1) {
+              if (orderId != 0 &&
+                  (intent['order_ids'] as List? ?? []).length <= 1) {
                 context.go('/order/$orderId');
               } else {
                 context.go('/orders');
@@ -168,7 +173,7 @@ class PaymentPage extends ConsumerWidget {
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'ตรวจยอดและบัญชีของแต่ละรายการ แล้วแนบสลิปแยกกัน ร้านที่ตรวจสลิปผ่านจะได้รับออเดอร์ทันที',
+                  'แนบสลิปแยกตามร้าน ร้านค้าจะตรวจยอดเงินและยืนยันก่อนเปลี่ยนเป็นชำระสำเร็จและเริ่มคิวครัว',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppTheme.textMediumGray,

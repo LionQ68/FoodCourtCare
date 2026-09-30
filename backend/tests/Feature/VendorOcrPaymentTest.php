@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Food;
+use App\Models\Notification;
+use App\Models\NotificationOutbox;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Role;
@@ -11,11 +13,12 @@ use App\Models\Vendor;
 use App\Models\VendorMenu;
 use App\Services\CartService;
 use App\Services\CheckoutService;
-use App\Services\KitchenService;
-use App\Services\Payments\EasySlipVerificationProvider;
-use App\Services\Payments\SlipVerificationProviderInterface;
+use App\Services\NotificationService;
+use App\Services\OrderFulfillmentService;
+use App\Services\Payments\LocalSlipOcr;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -77,7 +80,6 @@ class VendorOcrPaymentTest extends TestCase
         return app(CheckoutService::class)->createSession($this->customer);
     }
 
-
     public function test_split_snapshot_rejection_retry_and_idempotent_fulfillment(): void
     {
         $accounts = ['payment_account_name' => 'Test Receiver', 'payment_account_number' => '1234567890', 'payment_bank_code' => '004', 'payment_qr' => 'payment-qr/default_vendor_payment_qr.jpg'];
@@ -100,7 +102,7 @@ class VendorOcrPaymentTest extends TestCase
         $this->assertSame('1234567890', $a->fresh()->raw_payload['receiver']['account_number']);
         $this->assertSame($accounts['payment_qr'], $a->fresh()->raw_payload['receiver']['qr_path']);
         $text = fn ($amount, $ref) => "TEST FIXTURE\n".now()->timezone('Asia/Bangkok')->format('d/m/Y H:i')."\nRecipient: Test Receiver\nKASIKORN BANK\n123-4-56789-0\nAmount: ".$amount.".00 THB\nReference: ".$ref;
-        $this->mock(\App\Services\Payments\LocalSlipOcr::class, function ($mock) use ($text) {
+        $this->mock(LocalSlipOcr::class, function ($mock) use ($text) {
             $mock->shouldReceive('read')->andReturn(
                 ['text' => $text(80, 'TEST-REF-0001'), 'confidence' => 95],
                 ['text' => $text(80, 'TEST-REF-0002'), 'confidence' => 95],
@@ -118,10 +120,14 @@ class VendorOcrPaymentTest extends TestCase
         $this->assertDatabaseCount('orders', 1);
         $this->assertDatabaseCount('kitchen_tickets', 1);
         $this->assertSame('pending', $b->fresh()->status);
+        $this->assertDatabaseHas('notification_outbox', ['user_id' => $this->vendorUser->id, 'type' => 'order.vendor_new']);
+        $this->assertDatabaseMissing('notification_outbox', ['user_id' => $second->user_id]);
         $upload($b, 'wrong-amount')->assertUnprocessable();
         $upload($b, 'duplicate-reference')->assertUnprocessable();
         $upload($b, 'a')->assertUnprocessable();
         $this->assertDatabaseCount('orders', 1);
+        $this->assertSame(3, NotificationOutbox::where('user_id', $this->customer->id)->where('type', 'payment.slip_failed')->count());
+        $this->assertDatabaseMissing('notification_outbox', ['user_id' => $second->user_id]);
         $upload($b, 'valid-b')->assertOk()->assertJsonPath('data.status', 'paid');
         $upload($a, 'retry')->assertOk();
         $this->assertDatabaseCount('orders', 2);
@@ -134,5 +140,26 @@ class VendorOcrPaymentTest extends TestCase
         $this->actingAs($this->vendorUser)->getJson("/api/vendor/orders/{$own->id}/payment-proof")->assertOk()->assertJsonPath('data.bank_verified', false);
         $this->actingAs($this->vendorUser)->get("/api/vendor/orders/{$own->id}/payment-slip")->assertOk();
         $this->actingAs($this->vendorUser)->getJson("/api/vendor/orders/{$other->id}/payment-proof")->assertNotFound();
+        $this->assertSame(2, NotificationOutbox::where('type', 'order.vendor_new')->count());
+        $fulfillment = app(OrderFulfillmentService::class);
+        foreach (['accepted', 'preparing', 'ready', 'completed'] as $status) {
+            $fulfillment->changeStatus($own->refresh(), $status, 'vendor', $this->vendorUser->id);
+            $fulfillment->changeStatus($own->refresh(), $status, 'vendor', $this->vendorUser->id);
+        }
+        $fulfillment->changeStatus($other, 'cancelled', 'user', $this->customer->id);
+        $this->assertSame(7, NotificationOutbox::where('user_id', $this->customer->id)->where('type', 'order.status_changed')->count());
+        $this->assertDatabaseHas('notification_outbox', ['user_id' => $second->user_id, 'type' => 'order.vendor_cancelled']);
+        $before = NotificationOutbox::count();
+        DB::beginTransaction();
+        app(NotificationService::class)->enqueue($this->customer, 'rollback-phase3', 'order.test', 'test', 'test');
+        DB::rollBack();
+        $this->assertSame($before, NotificationOutbox::count());
+        $this->artisan('notifications:deliver')->assertSuccessful();
+        $this->artisan('notifications:deliver')->assertSuccessful();
+        $this->assertDatabaseCount('notifications', $before);
+        foreach (Notification::where('user_id', $this->vendorUser->id)->get() as $notification) {
+            $this->assertSame($own->id, $notification->data['order_id']);
+            $this->assertArrayNotHasKey('slip_path', $notification->data);
+        }
     }
 }

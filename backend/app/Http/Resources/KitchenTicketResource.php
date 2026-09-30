@@ -9,11 +9,18 @@ class KitchenTicketResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $canonicalQueue = $this->order?->queue?->queue_number;
+        $queueNumber = $canonicalQueue ?? $this->queue_number;
+        $numericQueue = filter_var($queueNumber, FILTER_VALIDATE_INT);
+
         return [
             'id' => $this->id,
             'order_id' => $this->order_id,
             'vendor_id' => $this->vendor_id,
-            'queue_number' => $this->queue_number,
+            'queue_number' => $queueNumber,
+            'queue_display' => $numericQueue !== false
+                ? 'Q-'.str_pad((string) $numericQueue, 3, '0', STR_PAD_LEFT)
+                : (string) $queueNumber,
             'status' => $this->status,
             'priority' => $this->priority,
             'estimated_minutes' => $this->estimated_minutes,

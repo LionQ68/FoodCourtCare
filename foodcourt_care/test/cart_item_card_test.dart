@@ -163,4 +163,70 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('swiping an item removes it without a Dismissible tree error', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final intake = NutrientIntake(
+      calories: 0,
+      protein: 0,
+      carbohydrate: 0,
+      fat: 0,
+      sugar: 0,
+      sodium: 0,
+    );
+    final preview = CartNutritionPreview(
+      today: intake,
+      cart: intake,
+      afterOrder: intake,
+      goal: intake,
+      score: 0,
+      recommendations: const [],
+      itemContributions: const [],
+    );
+    final item = CartSummaryItem(
+      id: 1,
+      vendorMenuId: 10,
+      name: 'ข้าวผัด',
+      quantity: 1,
+      unitPrice: 40,
+      subtotal: 40,
+      selectedOptions: const [],
+      estimatedCookTime: 5,
+    );
+    var showItem = true;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          cartNutritionProvider.overrideWith(() => _CartNutritionStub(preview)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => showItem
+                  ? CartItemCard(
+                      item: item,
+                      onQuantityChanged: (_) {},
+                      onDelete: () => setState(() => showItem = false),
+                    )
+                  : const Text('ตะกร้าว่าง'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.drag(find.byType(Dismissible), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ตะกร้าว่าง'), findsOneWidget);
+    expect(find.byType(Dismissible), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

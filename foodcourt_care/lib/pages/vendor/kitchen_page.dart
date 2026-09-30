@@ -6,6 +6,8 @@ import '../../features/vendor/presentation/widgets/vendor_loading.dart';
 import '../../features/vendor/presentation/widgets/vendor_error_card.dart';
 import '../../features/vendor/presentation/widgets/vendor_empty_state.dart';
 import '../../theme/app_theme.dart';
+import 'payment_reviews.dart';
+import '../../features/auth/presentation/providers/auth_provider.dart';
 
 @visibleForTesting
 String? kdsLaneForStatus(Object? rawStatus) {
@@ -47,6 +49,57 @@ int kdsOrderId(Map<String, dynamic> ticket) =>
 @visibleForTesting
 String kdsMenuName(Map<dynamic, dynamic> item) =>
     item['vendor_menu']?['name']?.toString() ?? 'เมนูอาหาร';
+
+@visibleForTesting
+String kdsQueueDisplay(Map<String, dynamic> ticket) {
+  final display = ticket['queue_display']?.toString().trim() ?? '';
+  if (display.isNotEmpty) return display;
+  final raw = ticket['queue_number']?.toString().trim() ?? '';
+  final number = int.tryParse(raw);
+  return number == null ? raw : 'Q-${number.toString().padLeft(3, '0')}';
+}
+
+@visibleForTesting
+String? kdsServedAt(Map<String, dynamic> ticket) {
+  final served = ticket['served_at']?.toString().trim();
+  if (served != null && served.isNotEmpty) return served;
+
+  final order = ticket['order'];
+  if (order is Map) {
+    final completed = order['completed_at']?.toString().trim();
+    if (completed != null && completed.isNotEmpty) return completed;
+  }
+
+  final finished = ticket['finished_at']?.toString().trim();
+  if (finished != null && finished.isNotEmpty) return finished;
+
+  final updated = ticket['updated_at']?.toString().trim();
+  if (updated != null && updated.isNotEmpty) return updated;
+
+  return null;
+}
+
+@visibleForTesting
+Duration calculateKdsDuration({
+  required String createdAtString,
+  bool isServed = false,
+  String? servedAtString,
+  DateTime? now,
+}) {
+  final start = DateTime.tryParse(createdAtString);
+  if (start == null) return Duration.zero;
+
+  DateTime end = now ?? DateTime.now();
+  if (isServed && servedAtString != null && servedAtString.isNotEmpty) {
+    final parsedServed = DateTime.tryParse(servedAtString);
+    if (parsedServed != null) {
+      end = parsedServed;
+    }
+  }
+
+  final diff = end.difference(start);
+  return diff.isNegative ? Duration.zero : diff;
+}
 
 class VendorKitchenPage extends ConsumerStatefulWidget {
   const VendorKitchenPage({super.key});
@@ -110,102 +163,110 @@ class _VendorKitchenPageState extends ConsumerState<VendorKitchenPage> {
           ),
         ],
       ),
-      body: ticketsAsync.when(
-        data: (tickets) {
-          final pending = tickets
-              .where((t) => kdsLaneForStatus(t['status']) == 'pending')
-              .toList();
-          final cooking = tickets
-              .where((t) => kdsLaneForStatus(t['status']) == 'cooking')
-              .toList();
-          final ready = tickets
-              .where((t) => kdsLaneForStatus(t['status']) == 'ready')
-              .toList();
-          final served = tickets
-              .where((t) => kdsLaneForStatus(t['status']) == 'served')
-              .toList();
+      body: Column(
+        children: [
+          VendorPaymentReviews(key: ValueKey(ref.watch(authProvider)?.id)),
+          Expanded(
+            child: ticketsAsync.when(
+              data: (tickets) {
+                final pending = tickets
+                    .where((t) => kdsLaneForStatus(t['status']) == 'pending')
+                    .toList();
+                final cooking = tickets
+                    .where((t) => kdsLaneForStatus(t['status']) == 'cooking')
+                    .toList();
+                final ready = tickets
+                    .where((t) => kdsLaneForStatus(t['status']) == 'ready')
+                    .toList();
+                final served = tickets
+                    .where((t) => kdsLaneForStatus(t['status']) == 'served')
+                    .toList();
 
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              if (width < 900) {
-                // Mobile layout: Collapsible columns
-                return ListView(
-                  padding: const EdgeInsets.all(16),
-                  physics: const BouncingScrollPhysics(),
-                  children: [
-                    _buildKdsMobileColumn(
-                      'รอทำอาหาร (Pending)',
-                      pending,
-                      Colors.blue,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildKdsMobileColumn(
-                      'กำลังปรุง (Cooking)',
-                      cooking,
-                      Colors.teal,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildKdsMobileColumn(
-                      'พร้อมเสิร์ฟ (Ready)',
-                      ready,
-                      Colors.orange,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildKdsMobileColumn(
-                      'เสิร์ฟเสร็จแล้ว (Served)',
-                      served,
-                      Colors.green,
-                    ),
-                  ],
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    if (width < 900) {
+                      // Mobile layout: Collapsible columns
+                      return ListView(
+                        padding: const EdgeInsets.all(16),
+                        physics: const BouncingScrollPhysics(),
+                        children: [
+                          _buildKdsMobileColumn(
+                            'รอทำอาหาร (Pending)',
+                            pending,
+                            Colors.blue,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildKdsMobileColumn(
+                            'กำลังปรุง (Cooking)',
+                            cooking,
+                            Colors.teal,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildKdsMobileColumn(
+                            'พร้อมเสิร์ฟ (Ready)',
+                            ready,
+                            Colors.orange,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildKdsMobileColumn(
+                            'เสิร์ฟเสร็จแล้ว (Served)',
+                            served,
+                            Colors.green,
+                          ),
+                        ],
+                      );
+                    }
+
+                    // Desktop layout: 4 columns
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: _buildKdsColumn(
+                            'รอทำอาหาร (Pending)',
+                            pending,
+                            Colors.blue,
+                          ),
+                        ),
+                        _buildColumnSeparator(),
+                        Expanded(
+                          child: _buildKdsColumn(
+                            'กำลังปรุง (Cooking)',
+                            cooking,
+                            Colors.teal,
+                          ),
+                        ),
+                        _buildColumnSeparator(),
+                        Expanded(
+                          child: _buildKdsColumn(
+                            'พร้อมเสิร์ฟ (Ready)',
+                            ready,
+                            Colors.orange,
+                          ),
+                        ),
+                        _buildColumnSeparator(),
+                        Expanded(
+                          child: _buildKdsColumn(
+                            'เสิร์ฟเสร็จแล้ว (Served)',
+                            served,
+                            Colors.green,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
-              }
-
-              // Desktop layout: 4 columns
-              return Row(
-                children: [
-                  Expanded(
-                    child: _buildKdsColumn(
-                      'รอทำอาหาร (Pending)',
-                      pending,
-                      Colors.blue,
-                    ),
-                  ),
-                  _buildColumnSeparator(),
-                  Expanded(
-                    child: _buildKdsColumn(
-                      'กำลังปรุง (Cooking)',
-                      cooking,
-                      Colors.teal,
-                    ),
-                  ),
-                  _buildColumnSeparator(),
-                  Expanded(
-                    child: _buildKdsColumn(
-                      'พร้อมเสิร์ฟ (Ready)',
-                      ready,
-                      Colors.orange,
-                    ),
-                  ),
-                  _buildColumnSeparator(),
-                  Expanded(
-                    child: _buildKdsColumn(
-                      'เสิร์ฟเสร็จแล้ว (Served)',
-                      served,
-                      Colors.green,
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-        loading: () => const VendorLoading(height: 400),
-        error: (err, stack) => VendorErrorCard(
-          errorMessage: err.toString(),
-          onRetry: () =>
-              ref.read(vendorAdminProvider.notifier).fetchKitchenTickets(),
-        ),
+              },
+              loading: () => const VendorLoading(height: 400),
+              error: (err, stack) => VendorErrorCard(
+                errorMessage: err.toString(),
+                onRetry: () => ref
+                    .read(vendorAdminProvider.notifier)
+                    .fetchKitchenTickets(),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -375,10 +436,12 @@ class _VendorKitchenPageState extends ConsumerState<VendorKitchenPage> {
 
   Widget _buildKdsTicketCard(Map<String, dynamic> ticket, Color priorityColor) {
     final orderId = kdsOrderId(ticket);
-    final queue = ticket['queue_number'] ?? orderId;
+    final queue = kdsQueueDisplay(ticket);
     final nextAction = kdsNextOrderAction(ticket['status']);
     final items = ticket['items'] as List? ?? [];
     final createdAtStr = ticket['created_at']?.toString() ?? '';
+    final isServed = kdsLaneForStatus(ticket['status']) == 'served';
+    final servedAtStr = kdsServedAt(ticket);
 
     return Container(
       decoration: BoxDecoration(
@@ -415,7 +478,7 @@ class _VendorKitchenPageState extends ConsumerState<VendorKitchenPage> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    'คิว #$queue',
+                    'คิว $queue',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -423,8 +486,12 @@ class _VendorKitchenPageState extends ConsumerState<VendorKitchenPage> {
                     ),
                   ),
                 ),
-                // Dynamic elapsed timer
-                KdsTimerWidget(createdAtString: createdAtStr),
+                // Dynamic elapsed timer (stops when served)
+                KdsTimerWidget(
+                  createdAtString: createdAtStr,
+                  isServed: isServed,
+                  servedAtString: servedAtStr,
+                ),
               ],
             ),
             const Divider(height: 24, color: Color(0xFFF3F4F6)),
@@ -592,11 +659,18 @@ class _VendorKitchenPageState extends ConsumerState<VendorKitchenPage> {
   }
 }
 
-// Stateful timer widget showing elapsed cooking time
+// Stateful timer widget showing elapsed cooking time (or final duration when served)
 class KdsTimerWidget extends StatefulWidget {
   final String createdAtString;
+  final bool isServed;
+  final String? servedAtString;
 
-  const KdsTimerWidget({super.key, required this.createdAtString});
+  const KdsTimerWidget({
+    super.key,
+    required this.createdAtString,
+    this.isServed = false,
+    this.servedAtString,
+  });
 
   @override
   State<KdsTimerWidget> createState() => _KdsTimerWidgetState();
@@ -609,10 +683,66 @@ class _KdsTimerWidgetState extends State<KdsTimerWidget> {
   @override
   void initState() {
     super.initState();
-    _calculateElapsed();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _calculateElapsed();
-    });
+    _elapsed = calculateKdsDuration(
+      createdAtString: widget.createdAtString,
+      isServed: widget.isServed,
+      servedAtString: widget.servedAtString,
+    );
+    if (!widget.isServed) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) {
+          setState(() {
+            _elapsed = calculateKdsDuration(
+              createdAtString: widget.createdAtString,
+              isServed: widget.isServed,
+              servedAtString: widget.servedAtString,
+            );
+          });
+        }
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant KdsTimerWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final isServedChanged = widget.isServed != oldWidget.isServed;
+    final timestampsChanged =
+        widget.servedAtString != oldWidget.servedAtString ||
+        widget.createdAtString != oldWidget.createdAtString;
+
+    if (isServedChanged || timestampsChanged) {
+      if (widget.isServed) {
+        _timer?.cancel();
+        _timer = null;
+      } else {
+        _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) {
+            setState(() {
+              _elapsed = calculateKdsDuration(
+                createdAtString: widget.createdAtString,
+                isServed: widget.isServed,
+                servedAtString: widget.servedAtString,
+              );
+            });
+          }
+        });
+      }
+
+      if (widget.isServed &&
+          (widget.servedAtString == null || widget.servedAtString!.isEmpty) &&
+          _elapsed > Duration.zero) {
+        return;
+      }
+
+      setState(() {
+        _elapsed = calculateKdsDuration(
+          createdAtString: widget.createdAtString,
+          isServed: widget.isServed,
+          servedAtString: widget.servedAtString,
+        );
+      });
+    }
   }
 
   @override
@@ -621,27 +751,19 @@ class _KdsTimerWidgetState extends State<KdsTimerWidget> {
     super.dispose();
   }
 
-  void _calculateElapsed() {
-    final parsed = DateTime.tryParse(widget.createdAtString);
-    if (parsed != null) {
-      final diff = DateTime.now().difference(parsed);
-      if (mounted) {
-        setState(() {
-          _elapsed = diff;
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final mins = _elapsed.inMinutes;
+    final hours = _elapsed.inHours;
+    final mins = hours > 0 ? _elapsed.inMinutes % 60 : _elapsed.inMinutes;
     final secs = _elapsed.inSeconds % 60;
-    final display =
-        '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    final display = hours > 0
+        ? '${hours.toString().padLeft(2, '0')}:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}'
+        : '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
 
     final isLong =
-        mins >= 15; // Warn kitchen staff if elapsed cooking exceeds 15 minutes
+        !widget.isServed &&
+        _elapsed.inMinutes >=
+            15; // Warn kitchen staff if elapsed cooking exceeds 15 minutes (unserved only)
 
     return Row(
       mainAxisSize: MainAxisSize.min,

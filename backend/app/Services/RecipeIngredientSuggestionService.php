@@ -386,11 +386,13 @@ class RecipeIngredientSuggestionService
         ?int $vendorId
     ): array {
         $components = [];
-        if ($analysis['base'] !== null) {
+        $completeRecipe = (bool) ($profile['complete_recipe'] ?? false);
+
+        if (! $completeRecipe && $analysis['base'] !== null) {
             $components[] = $this->ruleComponent($analysis['base'], 'คำว่า “'.$analysis['base']['label'].'” ในชื่อเมนู');
         }
 
-        $protein = $this->profileProtein($profile, $analysis);
+        $protein = $completeRecipe ? null : $this->profileProtein($profile, $analysis);
         if ($protein !== null) {
             $components[] = $this->ruleComponent($protein, 'คำว่า “'.$analysis['protein']['label'].'” ในชื่อเมนู');
         }
@@ -404,7 +406,7 @@ class RecipeIngredientSuggestionService
             );
         }
 
-        if ($analysis['has_fried_egg']) {
+        if (! $completeRecipe && $analysis['has_fried_egg']) {
             $components[] = $this->component('Egg', 1, 'egg', 'คำว่า “ไข่ดาว” ในชื่อเมนู');
             $components[] = $this->component('Cooking Oil', 5, 'ml', 'น้ำมันที่ประมาณว่าสำหรับทอดไข่');
         }

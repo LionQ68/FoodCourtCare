@@ -15,7 +15,9 @@ class OrderRepositoryImpl implements OrderRepository {
       final data = response.data as Map<String, dynamic>;
       if (data['success'] == true && data['data'] != null) {
         final list = data['data'] as List;
-        return list.map((e) => OrderModel.fromJson(e as Map<String, dynamic>)).toList();
+        return list
+            .map((e) => OrderModel.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
       throw Exception('Failed to load active orders');
     } on DioException catch (e) {
@@ -30,7 +32,9 @@ class OrderRepositoryImpl implements OrderRepository {
       final data = response.data as Map<String, dynamic>;
       if (data['success'] == true && data['data'] != null) {
         final list = data['data'] as List;
-        return list.map((e) => OrderModel.fromJson(e as Map<String, dynamic>)).toList();
+        return list
+            .map((e) => OrderModel.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
       throw Exception('Failed to load order history');
     } on DioException catch (e) {
@@ -97,5 +101,56 @@ class OrderRepositoryImpl implements OrderRepository {
     } on DioException catch (e) {
       throw Exception(_apiClient.handleDioError(e));
     }
+  }
+
+  @override
+  Future<OrderReview> createReview(
+    int orderId,
+    int rating,
+    String? comment,
+  ) async {
+    try {
+      final response = await _apiClient.dio.post(
+        '/orders/$orderId/review',
+        data: {'rating': rating, 'comment': comment},
+      );
+      return _parseReview(response.data);
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
+  Future<OrderReview> updateReview(
+    int reviewId,
+    int rating,
+    String? comment,
+  ) async {
+    try {
+      final response = await _apiClient.dio.put(
+        '/reviews/$reviewId',
+        data: {'rating': rating, 'comment': comment},
+      );
+      return _parseReview(response.data);
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  @override
+  Future<void> deleteReview(int reviewId) async {
+    try {
+      await _apiClient.dio.delete('/reviews/$reviewId');
+    } on DioException catch (e) {
+      throw Exception(_apiClient.handleDioError(e));
+    }
+  }
+
+  OrderReview _parseReview(dynamic raw) {
+    final payload = raw as Map<String, dynamic>;
+    final data = payload['data'] is Map
+        ? Map<String, dynamic>.from(payload['data'] as Map)
+        : payload;
+    return OrderReview.fromJson(data);
   }
 }

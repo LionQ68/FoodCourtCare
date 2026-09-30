@@ -64,6 +64,8 @@ class NutritionDashboardPage extends ConsumerWidget {
                               today: data.today,
                               goal: data.goal,
                               profileContext: data.profileContext,
+                              nutrients: data.nutrients,
+                              energyCalculation: data.energyCalculation,
                             ),
                             const SizedBox(height: 20),
                             MealTimelineCard(meals: data.meals),
@@ -119,6 +121,8 @@ class NutritionDashboardPage extends ConsumerWidget {
                         today: data.today,
                         goal: data.goal,
                         profileContext: data.profileContext,
+                        nutrients: data.nutrients,
+                        energyCalculation: data.energyCalculation,
                       ),
                       const SizedBox(height: 16),
                       NutritionHistoryCard(

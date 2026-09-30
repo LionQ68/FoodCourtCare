@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Vendor extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = ['user_id', 'name', 'slug', 'description', 'logo', 'phone', 'opens_at', 'closes_at', 'is_open', 'is_active', 'rating', 'category_id', 'status', 'cover_image', 'payment_qr', 'payment_account_name', 'payment_account_number', 'payment_bank_code', 'building', 'booth_number', 'rejection_note'];
 
@@ -49,6 +50,11 @@ class Vendor extends Model
     public function reviews()
     {
         return $this->hasMany(Review::class);
+    }
+
+    public function favoriteVendors()
+    {
+        return $this->hasMany(FavoriteVendor::class);
     }
 
     public function kitchenTickets()

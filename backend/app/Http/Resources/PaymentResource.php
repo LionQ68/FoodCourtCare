@@ -47,6 +47,7 @@ class PaymentResource extends JsonResource
             'bank_verified' => data_get($this->raw_payload, 'bank_verified', false) === true,
             'verification_warning' => $this->provider === 'image_ocr' ? 'ตรวจข้อมูลจากรูปสลิปเท่านั้น ยังไม่ได้ยืนยันกับธนาคาร' : null,
             'status' => $this->status,
+            'review' => data_get($this->raw_payload, 'review'),
             'amount' => $this->amount,
             'currency' => $this->currency,
             'paid_at' => $this->paid_at,

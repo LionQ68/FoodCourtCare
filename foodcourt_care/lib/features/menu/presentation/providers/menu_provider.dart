@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/category.dart';
 import '../../domain/models/vendor_menu.dart';
 import '../../domain/models/menu_nutrition_impact.dart';
+import '../../domain/models/menu_ingredient_nutrition.dart';
 import '../../domain/models/option_group.dart';
 import '../../application/menu_service.dart';
 import '../../../../core/cache/cache_service.dart';
@@ -230,6 +231,12 @@ final menuNutritionImpactProvider =
     ) async {
       final service = ref.watch(menuServiceProvider);
       return service.getMenuNutritionImpact(input.menuId, input.quantity);
+    });
+
+final menuIngredientNutritionProvider =
+    FutureProvider.family<MenuIngredientNutritionBreakdown, int>((ref, id) {
+      final service = ref.watch(menuServiceProvider);
+      return service.getMenuIngredientNutrition(id);
     });
 
 // Fetch options for a menu

@@ -42,7 +42,7 @@ class RecipeSuggestionAdminController extends Controller
     {
         $data = $this->validateTemplate($request, true);
         $template = DB::transaction(function () use ($data, $request) {
-            $version = ((int) RecipeTemplate::query()->where('key', $data['key'])->max('version')) + 1;
+            $version = ((int) RecipeTemplate::withTrashed()->where('key', $data['key'])->max('version')) + 1;
             $template = RecipeTemplate::query()->create([
                 ...$this->templateAttributes($data),
                 'version' => max(1, $version),
@@ -66,7 +66,7 @@ class RecipeSuggestionAdminController extends Controller
             $merged = array_merge($template->only([
                 'key', 'label', 'menu_group', 'name_pattern', 'aliases', 'semantic_tags', 'prefer_minced_pork',
             ]), $data);
-            $version = ((int) RecipeTemplate::query()->where('key', $merged['key'])->max('version')) + 1;
+            $version = ((int) RecipeTemplate::withTrashed()->where('key', $merged['key'])->max('version')) + 1;
             $revision = RecipeTemplate::query()->create([
                 ...$this->templateAttributes($merged),
                 'version' => $version,
@@ -109,6 +109,7 @@ class RecipeSuggestionAdminController extends Controller
     public function archiveTemplate(RecipeTemplate $template)
     {
         $template->update(['status' => 'archived', 'is_active' => false]);
+        $template->delete();
         $this->templateCatalog->forgetCache();
 
         return response()->noContent();

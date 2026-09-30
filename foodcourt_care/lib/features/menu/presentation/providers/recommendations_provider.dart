@@ -9,6 +9,9 @@ final recommendationsProvider = FutureProvider<List<VendorMenu>>((ref) async {
   // Watch auth state to trigger refetch on auth changes
   final authUser = ref.watch(authProvider);
   final capturedUserId = authUser?.id;
+  if (capturedUserId == null) {
+    return [];
+  }
   final service = ref.watch(recommendationServiceProvider);
 
   List<VendorMenu> result = [];
@@ -27,7 +30,11 @@ final recommendationsProvider = FutureProvider<List<VendorMenu>>((ref) async {
       result = await service.getRecommendations();
     }
   } catch (_) {
-    result = await service.getRecommendations();
+    try {
+      result = await service.getRecommendations();
+    } catch (_) {
+      result = [];
+    }
   }
 
   // In-flight user ID guard: Discard response if current user ID changed while request was in-flight

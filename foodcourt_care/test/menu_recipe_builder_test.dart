@@ -59,6 +59,91 @@ class _FakeVendorAdminRepository implements VendorAdminRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+Future<Map<String, dynamic>> _flexibleNutritionPreview(
+  Map<String, dynamic> recipe,
+) async {
+  const normalized = <String, dynamic>{
+    'calories': 78,
+    'protein': 6.5,
+    'carbs': 0.6,
+    'fat': 5.5,
+    'sugar': 0.6,
+    'sodium': 62,
+  };
+  const nutrientValues = <Map<String, dynamic>>[
+    {
+      'code': 'energy',
+      'name': 'Energy',
+      'name_th': 'พลังงานทั้งหมด',
+      'unit': 'kcal',
+      'value': 78,
+      'status': 'partial',
+    },
+    {
+      'code': 'protein',
+      'name': 'Protein',
+      'name_th': 'โปรตีน',
+      'unit': 'g',
+      'value': 6.5,
+      'status': 'available',
+    },
+    {
+      'code': 'carbohydrate',
+      'name': 'Carbohydrate',
+      'name_th': 'คาร์โบไฮเดรต',
+      'unit': 'g',
+      'value': 0.6,
+      'status': 'available',
+    },
+    {
+      'code': 'fat',
+      'name': 'Total fat',
+      'name_th': 'ไขมันทั้งหมด',
+      'unit': 'g',
+      'value': 5.5,
+      'status': 'available',
+    },
+    {
+      'code': 'sugar',
+      'name': 'Sugar',
+      'name_th': 'น้ำตาล',
+      'unit': 'g',
+      'value': 0.6,
+      'status': 'available',
+    },
+    {
+      'code': 'sodium',
+      'name': 'Sodium',
+      'name_th': 'โซเดียม',
+      'unit': 'mg',
+      'value': 62,
+      'status': 'available',
+    },
+    {
+      'code': 'calcium',
+      'name': 'Calcium',
+      'name_th': 'แคลเซียม',
+      'unit': 'mg',
+      'value': 60,
+      'status': 'available',
+    },
+  ];
+  return {
+    'nutrition': normalized,
+    'nutrition_per_serving': normalized,
+    'nutrient_values': nutrientValues,
+    'batch_nutrition': normalized,
+    'batch_nutrient_values': nutrientValues,
+    'nutrition_per_100g': null,
+    'nutrient_values_per_100g': null,
+    'serving_weight_g': null,
+    'ingredient_contributions': [
+      {'ingredient_id': 7, 'converted_quantity_g': 50},
+    ],
+    'warnings': <Map<String, dynamic>>[],
+  };
+}
+
 void main() {
   test(
     'ingredient density remains optional and round-trips when configured',
@@ -229,6 +314,110 @@ void main() {
       expect(repository.lastPreviewRequest!['recipe_type'], 'per_serving');
       expect(repository.lastPreviewRequest!['yield_servings'], 1);
       expect(repository.lastPreviewRequest!.containsKey('servings'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'add and edit menu previews show current flexible nutrient details',
+    (tester) async {
+      final repository = _FakeVendorAdminRepository();
+
+      Future<void> expectAdditionalNutrition() async {
+        expect(find.text('78 kcal'), findsOneWidget);
+        expect(find.text('ข้อมูลบางส่วน'), findsOneWidget);
+        final toggle = find.byKey(
+          const ValueKey('menu-toggle-additional-nutrients'),
+        );
+        expect(toggle, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('menu-additional-nutrients')),
+          findsNothing,
+        );
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('menu-additional-nutrients')),
+          findsOneWidget,
+        );
+        expect(find.text('60 mg'), findsOneWidget);
+      }
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            vendorAdminRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: MenuWizardDialog(
+                previewNutrition: _flexibleNutritionPreview,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Flexible Add');
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Egg');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ไข่ไก่').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('เพิ่มเข้าสูตร'));
+      await tester.tap(find.text('เพิ่มเข้าสูตร'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+      await expectAdditionalNutrition();
+
+      final editMenu = <String, dynamic>{
+        'id': 10,
+        'food_id': 20,
+        'name': 'Flexible Edit',
+        'price': 80,
+        'cook_time_minutes': 10,
+        'active_recipe': {
+          'id': 30,
+          'recipe_type': 'per_serving',
+          'yield_servings': 1,
+          'is_active': true,
+          'ingredients': [
+            {
+              'ingredient_id': 7,
+              'quantity': 1,
+              'unit': 'egg',
+              'converted_quantity_g': 50,
+              'ingredient': _FakeVendorAdminRepository.ingredient,
+            },
+          ],
+        },
+      };
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            vendorAdminRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: MenuWizardDialog(
+                key: UniqueKey(),
+                menu: editMenu,
+                previewNutrition: _flexibleNutritionPreview,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+      await expectAdditionalNutrition();
     },
   );
 
@@ -551,6 +740,29 @@ void main() {
       );
       expect(find.textContaining('20.0 ฟอง'), findsOneWidget);
 
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+      expect(find.text('เฉลี่ยต่อ 1 จาน'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('batch-nutrition-details-content')),
+        findsNothing,
+      );
+
+      final detailsToggle = find.byKey(
+        const ValueKey('batch-nutrition-details-toggle'),
+      );
+      await tester.ensureVisible(detailsToggle);
+      await tester.tap(detailsToggle);
+      await tester.pumpAndSettle();
+      expect(find.text('โภชนาการทั้ง Batch'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('batch-nutrition-details-content')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('ย้อนกลับ'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('ย้อนกลับ'));
       await tester.pumpAndSettle();
       final perServing = find.byKey(const ValueKey('recipe-type-per_serving'));
@@ -566,6 +778,91 @@ void main() {
       expect(
         find.byKey(const ValueKey('recipe-type-review-warning')),
         findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'edit form uses persisted cook time and explains an invalid legacy zero',
+    (tester) async {
+      final repository = _FakeVendorAdminRepository();
+      Map<String, dynamic> menu({int? persistedCookTime}) => {
+        'id': 25,
+        'food_id': 35,
+        'name': 'ไก่ทอดสไตล์หาดใหญ่',
+        'price': 15,
+        'cook_time': 0,
+        'cook_time_minutes': ?persistedCookTime,
+        'active_recipe': {
+          'id': 45,
+          'recipe_type': 'per_serving',
+          'yield_servings': 1,
+          'is_active': true,
+          'ingredients': [
+            {
+              'ingredient_id': 7,
+              'quantity': 1,
+              'unit': 'egg',
+              'converted_quantity_g': 50,
+              'ingredient': _FakeVendorAdminRepository.ingredient,
+            },
+          ],
+        },
+      };
+
+      Future<void> pumpDialog(Map<String, dynamic> value) {
+        return tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              vendorAdminRepositoryProvider.overrideWithValue(repository),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: MenuWizardDialog(key: UniqueKey(), menu: value),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await pumpDialog(menu(persistedCookTime: 6));
+      await tester.pumpAndSettle();
+      final cookTimeField = tester.widget<TextField>(
+        find.byKey(const ValueKey('menu-cook-time-input')),
+      );
+      expect(cookTimeField.controller?.text, '6');
+
+      for (var step = 0; step < 3; step++) {
+        await tester.tap(find.text('ถัดไป'));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        find.byKey(const ValueKey('step4-nutrition-summary')),
+        findsOneWidget,
+      );
+      for (final label in [
+        'พลังงานทั้งหมด (Calories)',
+        'โปรตีน (Protein)',
+        'คาร์โบไฮเดรต (Carbohydrate)',
+        'ไขมันทั้งหมด (Fat)',
+        'น้ำตาล (Sugar)',
+        'โซเดียม (Sodium)',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await pumpDialog(menu());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('เวลารอปรุงต้องเป็นจำนวนเต็มอย่างน้อย 1 นาที'),
+        findsWidgets,
+      );
+      expect(
+        find.text('สูตรวัตถุดิบและส่วนประกอบอาหาร (Recipe Builder)'),
+        findsNothing,
       );
     },
   );

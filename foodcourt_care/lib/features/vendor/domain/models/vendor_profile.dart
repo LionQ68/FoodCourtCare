@@ -52,7 +52,7 @@ class VendorProfile {
       boothNumber: json['booth_number'] as String? ?? '',
       opensAt: json['opens_at'] as String? ?? '09:00',
       closesAt: json['closes_at'] as String? ?? '20:00',
-      logo: json['logo'] as String?,
+      logo: (json['logo_url'] ?? json['logo']) as String?,
       coverImage: (json['cover_image_url'] ?? json['cover_image']) as String?,
       paymentAccountName: json['payment_account_name'] as String? ?? '',
       paymentAccountNumber: json['payment_account_number'] as String? ?? '',

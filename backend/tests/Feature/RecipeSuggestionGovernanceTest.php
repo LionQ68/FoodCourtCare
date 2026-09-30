@@ -110,6 +110,56 @@ class RecipeSuggestionGovernanceTest extends TestCase
         $this->assertSame($this->adminUser->id, RecipeTemplate::findOrFail($templateId)->reviewed_by);
     }
 
+    public function test_admin_can_edit_as_a_new_version_and_soft_delete_a_template(): void
+    {
+        $template = RecipeTemplate::query()->create([
+            'key' => 'editable_template',
+            'label' => 'แม่แบบเดิม',
+            'name_pattern' => '{base}เดิม',
+            'aliases' => ['เมนูเดิม'],
+            'semantic_tags' => [],
+            'version' => 1,
+            'status' => 'approved',
+            'is_active' => true,
+            'created_by' => $this->adminUser->id,
+        ]);
+        $template->ingredients()->create([
+            'ingredient_id' => $this->ingredient->id,
+            'quantity' => 100,
+            'unit' => 'g',
+            'sort_order' => 0,
+        ]);
+
+        $revision = $this->actingAs($this->adminUser)
+            ->putJson("/api/admin/recipe-templates/{$template->id}", [
+                'label' => 'แม่แบบแก้ไข',
+                'ingredients' => [[
+                    'ingredient_id' => $this->ingredient->id,
+                    'quantity' => 120,
+                    'unit' => 'g',
+                ]],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.version', 2)
+            ->assertJsonPath('data.status', 'draft')
+            ->assertJsonPath('data.label', 'แม่แบบแก้ไข');
+
+        $revisionId = $revision->json('data.id');
+        $this->actingAs($this->adminUser)
+            ->deleteJson("/api/admin/recipe-templates/{$revisionId}")
+            ->assertNoContent();
+
+        $this->assertSoftDeleted('recipe_templates', ['id' => $revisionId]);
+        $this->assertDatabaseHas('recipe_template_ingredients', [
+            'recipe_template_id' => $revisionId,
+            'ingredient_id' => $this->ingredient->id,
+        ]);
+        $this->actingAs($this->adminUser)
+            ->getJson('/api/admin/recipe-templates')
+            ->assertOk()
+            ->assertJsonMissing(['id' => $revisionId]);
+    }
+
     public function test_approved_alias_changes_normalization_but_draft_does_not(): void
     {
         $draft = $this->actingAs($this->adminUser)->postJson('/api/admin/menu-name-aliases', [

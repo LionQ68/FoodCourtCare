@@ -71,6 +71,8 @@ class FakeHealthRepository implements HealthRepository {
     String? gender,
     String? activityLevel,
     List<int>? diseases,
+    List<Map<String, dynamic>>? diseaseProfiles,
+    String? sexForNutrition,
     List<int>? allergens,
   }) async {}
 }
@@ -83,9 +85,7 @@ void main() {
     setUp(() {
       fakeHealthRepo = FakeHealthRepository();
       container = ProviderContainer(
-        overrides: [
-          healthRepositoryProvider.overrideWithValue(fakeHealthRepo),
-        ],
+        overrides: [healthRepositoryProvider.overrideWithValue(fakeHealthRepo)],
       );
     });
 
@@ -93,72 +93,103 @@ void main() {
       container.dispose();
     });
 
-    test('Test 1: Member A -> Logout -> Member B cross-account isolation', () async {
-      // 1. Log in as Member A with peanuts allergy
-      final memberA = User(
-        id: 101,
-        name: 'Member A',
-        email: 'membera@test.com',
-        role: 'member',
-      );
-      fakeHealthRepo.setAllergens([
-        const Allergen(id: 1, name: 'ถั่วลิสง', slug: 'peanuts'),
-      ]);
+    test(
+      'Test 1: Member A -> Logout -> Member B cross-account isolation',
+      () async {
+        // 1. Log in as Member A with peanuts allergy
+        final memberA = User(
+          id: 101,
+          name: 'Member A',
+          email: 'membera@test.com',
+          role: 'member',
+        );
+        fakeHealthRepo.setAllergens([
+          const Allergen(id: 1, name: 'ถั่วลิสง', slug: 'peanuts'),
+        ]);
 
-      // Set user session
-      container.read(authProvider.notifier).setUser(memberA);
+        // Set user session
+        container.read(authProvider.notifier).setUser(memberA);
 
-      // Verify Member A allergens loaded
-      final List<Allergen> userAllergensA = await fakeHealthRepo.getAllergens();
-      expect(userAllergensA.map((a) => a.slug), contains('peanuts'));
+        // Verify Member A allergens loaded
+        final List<Allergen> userAllergensA = await fakeHealthRepo
+            .getAllergens();
+        expect(userAllergensA.map((a) => a.slug), contains('peanuts'));
 
-      // 2. Perform Logout / Session Reset
-      container.read(authProvider.notifier).setUser(null);
+        // 2. Perform Logout / Session Reset
+        container.read(authProvider.notifier).setUser(null);
 
-      // 3. Log in as Member B with milk allergy (no peanuts)
-      final memberB = User(
-        id: 102,
-        name: 'Member B',
-        email: 'memberb@test.com',
-        role: 'member',
-      );
-      fakeHealthRepo.setAllergens([
-        const Allergen(id: 2, name: 'นม', slug: 'milk'),
-      ]);
+        // 3. Log in as Member B with milk allergy (no peanuts)
+        final memberB = User(
+          id: 102,
+          name: 'Member B',
+          email: 'memberb@test.com',
+          role: 'member',
+        );
+        fakeHealthRepo.setAllergens([
+          const Allergen(id: 2, name: 'นม', slug: 'milk'),
+        ]);
 
-      container.read(authProvider.notifier).setUser(memberB);
+        container.read(authProvider.notifier).setUser(memberB);
 
-      // Verify Member B health state does NOT contain Member A data
-      final List<Allergen> userAllergensB = await fakeHealthRepo.getAllergens();
-      expect(userAllergensB.map((a) => a.slug), contains('milk'));
-      expect(userAllergensB.map((a) => a.slug), isNot(contains('peanuts')));
-    });
+        // Verify Member B health state does NOT contain Member A data
+        final List<Allergen> userAllergensB = await fakeHealthRepo
+            .getAllergens();
+        expect(userAllergensB.map((a) => a.slug), contains('milk'));
+        expect(userAllergensB.map((a) => a.slug), isNot(contains('peanuts')));
+      },
+    );
 
-    test('Test 2: Rapid user toggle does not cause stale state commitment', () async {
-      final memberA = User(id: 1, name: 'A', email: 'a@t.com', role: 'member');
-      final memberB = User(id: 2, name: 'B', email: 'b@t.com', role: 'member');
+    test(
+      'Test 2: Rapid user toggle does not cause stale state commitment',
+      () async {
+        final memberA = User(
+          id: 1,
+          name: 'A',
+          email: 'a@t.com',
+          role: 'member',
+        );
+        final memberB = User(
+          id: 2,
+          name: 'B',
+          email: 'b@t.com',
+          role: 'member',
+        );
 
-      fakeHealthRepo.setAllergens([const Allergen(id: 10, name: 'Egg', slug: 'egg')]);
-      container.read(authProvider.notifier).setUser(memberA);
+        fakeHealthRepo.setAllergens([
+          const Allergen(id: 10, name: 'Egg', slug: 'egg'),
+        ]);
+        container.read(authProvider.notifier).setUser(memberA);
 
-      // Switch to B before async resolve finishes
-      fakeHealthRepo.setAllergens([const Allergen(id: 20, name: 'Soy', slug: 'soy')]);
-      container.read(authProvider.notifier).setUser(memberB);
+        // Switch to B before async resolve finishes
+        fakeHealthRepo.setAllergens([
+          const Allergen(id: 20, name: 'Soy', slug: 'soy'),
+        ]);
+        container.read(authProvider.notifier).setUser(memberB);
 
-      final List<Allergen> userAllergens = await fakeHealthRepo.getAllergens();
-      expect(userAllergens.map((a) => a.slug), contains('soy'));
-      expect(userAllergens.map((a) => a.slug), isNot(contains('egg')));
-    });
+        final List<Allergen> userAllergens = await fakeHealthRepo
+            .getAllergens();
+        expect(userAllergens.map((a) => a.slug), contains('soy'));
+        expect(userAllergens.map((a) => a.slug), isNot(contains('egg')));
+      },
+    );
 
-    test('Test 3: Session invalidate clears cached user profile and auth state', () {
-      final memberA = User(id: 10, name: 'A', email: 'a@t.com', role: 'member');
-      container.read(authProvider.notifier).setUser(memberA);
+    test(
+      'Test 3: Session invalidate clears cached user profile and auth state',
+      () {
+        final memberA = User(
+          id: 10,
+          name: 'A',
+          email: 'a@t.com',
+          role: 'member',
+        );
+        container.read(authProvider.notifier).setUser(memberA);
 
-      expect(container.read(authProvider), isNotNull);
+        expect(container.read(authProvider), isNotNull);
 
-      container.read(authProvider.notifier).setUser(null);
+        container.read(authProvider.notifier).setUser(null);
 
-      expect(container.read(authProvider), isNull);
-    });
+        expect(container.read(authProvider), isNull);
+      },
+    );
   });
 }

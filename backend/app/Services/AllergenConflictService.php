@@ -23,18 +23,26 @@ class AllergenConflictService
      * Directional conflict matrix: Member allergen slug => List of conflicting menu allergen slugs.
      */
     private const DIRECTIONAL_ALLERGEN_MAP = [
-        'seafood' => ['seafood', 'fish', 'shrimp', 'shellfish'],
+        'seafood' => ['seafood', 'fish', 'shrimp', 'shellfish', 'crustacean', 'mollusc'],
         'fish' => ['fish', 'seafood'],
         // A recorded shrimp allergy is intentionally specific: only shrimp is
         // a conflict. Other seafood must not produce a shrimp-allergy warning.
         'shrimp' => ['shrimp'],
-        'shellfish' => ['shellfish', 'shrimp', 'seafood'],
+        'shellfish' => ['shellfish', 'shrimp', 'seafood', 'crustacean', 'mollusc'],
+        'crustacean' => ['crustacean', 'shrimp', 'shellfish', 'seafood'],
+        'mollusc' => ['mollusc', 'shellfish', 'seafood'],
         'milk' => ['milk'],
         'egg' => ['egg'],
         'soy' => ['soy'],
         'wheat' => ['wheat'],
         'peanut' => ['peanut'],
         'sesame' => ['sesame'],
+        'tree-nut' => ['tree-nut'],
+        'celery' => ['celery'],
+        'mustard' => ['mustard'],
+        'sulfite' => ['sulfite'],
+        'lupin' => ['lupin'],
+        'gluten-cereal' => ['gluten-cereal', 'wheat'],
     ];
 
     /**
@@ -54,6 +62,12 @@ class AllergenConflictService
         'shellfish' => [
             'หอย', 'ปู', 'กั้ง', 'หมึก', 'shellfish', 'crab', 'squid', 'ทะเล', 'seafood',
         ],
+        'crustacean' => [
+            'กุ้ง', 'ปู', 'กั้ง', 'shrimp', 'prawn', 'crab', 'crayfish', 'lobster',
+        ],
+        'mollusc' => [
+            'หอย', 'หมึก', 'mollusc', 'mollusk', 'mussel', 'oyster', 'clam', 'scallop', 'squid', 'octopus',
+        ],
         'milk' => [
             'นม', 'milk', 'เนย', 'ชีส', 'โยเกิร์ต', 'butter', 'cheese', 'yogurt', 'cream', 'ครีม',
         ],
@@ -71,6 +85,18 @@ class AllergenConflictService
         ],
         'sesame' => [
             'งา', 'sesame',
+        ],
+        'tree-nut' => [
+            'อัลมอนด์', 'เม็ดมะม่วงหิมพานต์', 'วอลนัท', 'พิสตาชิโอ', 'พีแคน', 'แมคคาเดเมีย', 'เฮเซลนัท',
+            'almond', 'cashew', 'walnut', 'pistachio', 'pecan', 'macadamia', 'hazelnut', 'brazil nut',
+        ],
+        'celery' => ['ขึ้นฉ่าย', 'เซเลอรี', 'celery'],
+        'mustard' => ['มัสตาร์ด', 'mustard'],
+        'sulfite' => ['ซัลไฟต์', 'ซัลเฟอร์ไดออกไซด์', 'sulfite', 'sulphite', 'sulfur dioxide'],
+        'lupin' => ['ลูพิน', 'lupin', 'lupine'],
+        'gluten-cereal' => [
+            'กลูเตน', 'แป้งสาลี', 'ข้าวสาลี', 'ข้าวไรย์', 'ข้าวบาร์เลย์', 'ขนมปัง', 'พาสต้า', 'บะหมี่',
+            'gluten', 'wheat', 'rye', 'barley', 'bread', 'pasta', 'noodle',
         ],
     ];
 
